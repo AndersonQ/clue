@@ -9,6 +9,7 @@ import (
 	"github.com/leehinman/clue/internal/app"
 	"github.com/leehinman/clue/internal/feature/files"
 	"github.com/leehinman/clue/internal/feature/metrics"
+	"github.com/leehinman/clue/internal/feature/overview"
 	"github.com/leehinman/clue/internal/feature/pprof"
 )
 
@@ -17,8 +18,11 @@ func main() {
 	port := flag.Int("port", 8080, "HTTP port to listen on")
 	flag.Parse()
 
+	m := metrics.New()
+
 	reg := &app.Registry{}
-	reg.Add(metrics.New())
+	reg.Add(overview.New(m))
+	reg.Add(m)
 	reg.Add(pprof.New())
 	reg.Add(files.New())
 

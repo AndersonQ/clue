@@ -98,23 +98,28 @@ func (reg *Registry) Build(dir string) *http.ServeMux {
 	}
 
 	mux := http.NewServeMux()
+	registeredPatterns := map[string]bool{}
 	for _, a := range available {
 		nav := NavData{Items: navItems, Active: a.item.Prefix}
 		for _, route := range a.f.Routes() {
 			mux.Handle(route.Pattern, WithNav(route.Handler, nav))
+			registeredPatterns[route.Pattern] = true
 		}
 	}
 
-	homeNav := NavData{Items: navItems, Active: ""}
-	mux.Handle("/", WithNav(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		var buf bytes.Buffer
-		homeTmpl.Execute(&buf, navItems)
-		RenderPage(w, r, template.HTML(buf.String()))
-	}), homeNav))
+	// Register a fallback home page only when no feature claimed "/".
+	if !registeredPatterns["/"] {
+		homeNav := NavData{Items: navItems, Active: ""}
+		mux.Handle("/", WithNav(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			var buf bytes.Buffer
+			homeTmpl.Execute(&buf, navItems)
+			RenderPage(w, r, template.HTML(buf.String()))
+		}), homeNav))
+	}
 
 	return mux
 }

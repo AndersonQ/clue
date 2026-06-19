@@ -232,6 +232,39 @@ func (f *Feature) handleField(w http.ResponseWriter, r *http.Request) {
 	render(w, r, fieldTmpl, data)
 }
 
+// FloatSeries holds a component's extracted float64 time series.
+type FloatSeries struct {
+	ComponentID string
+	Timestamps  []string
+	Values      []float64
+}
+
+// ComponentSeries extracts float64 values for segments from every component's records.
+func (f *Feature) ComponentSeries(segments []string) []FloatSeries {
+	if f.s == nil {
+		return nil
+	}
+	var result []FloatSeries
+	for _, id := range f.s.ids {
+		var vals []float64
+		var labels []string
+		for _, rec := range f.s.byComponent[id] {
+			v, ok := extractRaw(rec.Raw, segments)
+			if !ok {
+				continue
+			}
+			if fv, isFloat := v.(float64); isFloat {
+				vals = append(vals, fv)
+				labels = append(labels, rec.Timestamp.Format("15:04:05"))
+			}
+		}
+		if len(vals) > 0 {
+			result = append(result, FloatSeries{ComponentID: id, Timestamps: labels, Values: vals})
+		}
+	}
+	return result
+}
+
 // render executes tmpl with data and wraps the result in the shared page layout.
 func render(w http.ResponseWriter, r *http.Request, tmpl *template.Template, data any) {
 	var buf bytes.Buffer

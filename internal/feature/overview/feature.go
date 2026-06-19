@@ -1,0 +1,193 @@
+package overview
+
+import (
+	"bytes"
+	"html/template"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/go-analyze/charts"
+	"github.com/leehinman/clue/internal/app"
+	"github.com/leehinman/clue/internal/feature/metrics"
+)
+
+type component struct {
+	ID      string
+	Message string
+}
+
+type data struct {
+	Version    string
+	OS         string
+	Arch       string
+	Components []component
+}
+
+type chartEntry struct {
+	Title string
+	SVG   template.HTML
+}
+
+type pageData struct {
+	data
+	Charts []chartEntry
+}
+
+// Feature implements app.Feature for the bundle overview page.
+type Feature struct {
+	d data
+	m *metrics.Feature
+}
+
+func New(m *metrics.Feature) *Feature { return &Feature{m: m} }
+
+func (f *Feature) Name() string   { return "overview" }
+func (f *Feature) Prefix() string { return "/" }
+
+func (f *Feature) Load(dir string) error {
+	if b, err := os.ReadFile(filepath.Join(dir, "version.txt")); err == nil {
+		for line := range strings.SplitSeq(string(b), "\n") {
+			if val, ok := strings.CutPrefix(line, "version:"); ok {
+				f.d.Version = strings.TrimSpace(val)
+				break
+			}
+		}
+	}
+
+	if b, err := os.ReadFile(filepath.Join(dir, "agent-info.yaml")); err == nil {
+		var info struct {
+			Metadata struct {
+				OS   struct{ Fullname string `yaml:"fullname"` } `yaml:"os"`
+				Host struct{ Arch string `yaml:"arch"` } `yaml:"host"`
+			} `yaml:"metadata"`
+		}
+		if err := yaml.Unmarshal(b, &info); err == nil {
+			f.d.OS = info.Metadata.OS.Fullname
+			f.d.Arch = info.Metadata.Host.Arch
+		}
+	}
+
+	if b, err := os.ReadFile(filepath.Join(dir, "state.yml")); err == nil {
+		var s struct {
+			Components []struct {
+				ID      string `yaml:"id"`
+				Message string `yaml:"message"`
+			} `yaml:"components"`
+		}
+		if err := yaml.Unmarshal(b, &s); err == nil {
+			for _, c := range s.Components {
+				f.d.Components = append(f.d.Components, component{ID: c.ID, Message: c.Message})
+			}
+		}
+	}
+
+	return nil // overview always loads; missing files show empty cells
+}
+
+func (f *Feature) Nav() app.NavItem {
+	return app.NavItem{Label: "Overview", Prefix: "/"}
+}
+
+func (f *Feature) Routes() []app.Route {
+	return []app.Route{
+		{Pattern: "/", Handler: http.HandlerFunc(f.handleIndex)},
+	}
+}
+
+var tmpl = template.Must(template.New("overview").Parse(
+	`<h2>Overview</h2>
+<table>
+<tr><th>Field</th><th>Value</th></tr>
+<tr><td>Version</td><td>{{.Version}}</td></tr>
+<tr><td>OS</td><td>{{.OS}}</td></tr>
+<tr><td>Architecture</td><td>{{.Arch}}</td></tr>
+</table>
+{{if .Components}}
+<h2>Component State</h2>
+<table>
+<tr><th>Component</th><th>Message</th></tr>
+{{range .Components}}<tr><td>{{.ID}}</td><td>{{.Message}}</td></tr>
+{{end}}</table>
+{{end}}
+{{range .Charts}}{{if .SVG}}<h2>{{.Title}}</h2><div>{{.SVG}}</div>
+{{end}}{{end}}`))
+
+// chartDefs lists the metrics graphs shown on the overview page, in order.
+var chartDefs = []struct {
+	title    string
+	segments []string
+}{
+	{"beat.memstats.rss", []string{"monitoring", "metrics", "beat", "memstats", "rss"}},
+	{"system.load.norm.1", []string{"monitoring", "metrics", "system", "load", "norm", "1"}},
+	{"beat.cpu.total.time.ms", []string{"monitoring", "metrics", "beat", "cpu", "total", "time", "ms"}},
+	{"beat.handles.open", []string{"monitoring", "metrics", "beat", "handles", "open"}},
+	{"beat.runtime.goroutines", []string{"monitoring", "metrics", "beat", "runtime", "goroutines"}},
+	{"libbeat.output.events.acked", []string{"monitoring", "metrics", "libbeat", "output", "events", "acked"}},
+	{"libbeat.output.write.latency.histogram.mean", []string{"monitoring", "metrics", "libbeat", "output", "write", "latency", "histogram", "mean"}},
+	{"libbeat.output.write.latency_delta.histogram.mean", []string{"monitoring", "metrics", "libbeat", "output", "write", "latency_delta", "histogram", "mean"}},
+	{"libbeat.pipeline.queue.filled.pct", []string{"monitoring", "metrics", "libbeat", "pipeline", "queue", "filled", "pct"}},
+}
+
+func (f *Feature) componentChart(segments []string, title string) template.HTML {
+	series := f.m.ComponentSeries(segments)
+	if len(series) == 0 {
+		return ""
+	}
+	var xLabels []string
+	for _, s := range series {
+		if len(s.Timestamps) > len(xLabels) {
+			xLabels = s.Timestamps
+		}
+	}
+	values := make([][]float64, len(series))
+	names := make([]string, len(series))
+	for i, s := range series {
+		values[i] = s.Values
+		names[i] = s.ComponentID
+	}
+	opt := charts.LineChartOption{
+		Title:      charts.TitleOption{Text: title},
+		XAxis:      charts.XAxisOption{Labels: xLabels},
+		YAxis:      make([]charts.YAxisOption, 1),
+		SeriesList: charts.NewSeriesListLine(values, charts.LineSeriesOption{Names: names}),
+	}
+	painter := charts.NewPainter(charts.PainterOptions{
+		OutputFormat: charts.ChartOutputSVG,
+		Width:        900,
+		Height:       400,
+	})
+	if err := painter.LineChart(opt); err != nil {
+		return ""
+	}
+	b, err := painter.Bytes()
+	if err != nil {
+		return ""
+	}
+	return template.HTML(b)
+}
+
+func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+
+	pd := pageData{data: f.d}
+	for _, def := range chartDefs {
+		pd.Charts = append(pd.Charts, chartEntry{
+			Title: def.title,
+			SVG:   f.componentChart(def.segments, def.title),
+		})
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, pd); err != nil {
+		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	app.RenderPage(w, r, template.HTML(buf.String()))
+}

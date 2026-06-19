@@ -33,7 +33,7 @@ pre { background: #f6f8fa; padding: 1em; border-radius: 4px; font-size: 0.85em; 
 </style>
 </head>
 <body>
-<nav>{{range .Nav.Items}}<a href="{{.Prefix}}/"{{if eq .Prefix $.Nav.Active}} class="active"{{end}}>{{.Label}}</a> {{end}}</nav>
+<nav>{{range .Nav.Items}}<a href="{{if eq .Prefix "/"}}/{{else}}{{.Prefix}}/{{end}}"{{if eq .Prefix $.Nav.Active}} class="active"{{end}}>{{.Label}}</a> {{end}}</nav>
 <main>{{.Content}}</main>
 </body>
 </html>`))
