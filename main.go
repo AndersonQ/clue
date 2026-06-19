@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/leehinman/clue/internal/app"
+	"github.com/leehinman/clue/internal/feature/files"
 	"github.com/leehinman/clue/internal/feature/metrics"
 	"github.com/leehinman/clue/internal/feature/pprof"
 )
@@ -19,6 +20,7 @@ func main() {
 	reg := &app.Registry{}
 	reg.Add(metrics.New())
 	reg.Add(pprof.New())
+	reg.Add(files.New())
 
 	mux := reg.Build(*dir)
 

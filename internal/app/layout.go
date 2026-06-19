@@ -29,6 +29,7 @@ details ul      { margin-top: 0.4em; padding-left: 1.2em; }
 table           { border-collapse: collapse; }
 th { text-align: left; border-bottom: 2px solid #d1d5da; padding: 0.3em 1.5em 0.3em 0; color: #444; }
 td { border-bottom: 1px solid #eaecef; padding: 0.25em 1.5em 0.25em 0; }
+pre { background: #f6f8fa; padding: 1em; border-radius: 4px; font-size: 0.85em; overflow: auto; max-height: 80vh; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
