@@ -1,0 +1,323 @@
+package pprof
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/pprof/driver"
+	"github.com/google/pprof/profile"
+	"github.com/leehinman/clue/internal/app"
+)
+
+// source represents one pprof data source: the agent itself or a component.
+type source struct {
+	ID       string   // "agent" or component ID, e.g. "cel-19e46187-..."
+	Label    string   // display name
+	dir      string   // absolute directory containing *.pprof.gz files
+	Profiles []string // sorted profile names: "allocs", "goroutine", "heap", ...
+}
+
+type pprofProcess struct {
+	port int
+}
+
+// Feature implements app.Feature for pprof profiles.
+type Feature struct {
+	sources []source
+	running sync.Map // "sourceID/profile" → *pprofProcess
+}
+
+func New() *Feature { return &Feature{} }
+
+func (f *Feature) Name() string   { return "pprof" }
+func (f *Feature) Prefix() string { return "/pprof" }
+
+func (f *Feature) Load(dir string) error {
+	// Agent-level profiles sit at the bundle root.
+	if profiles := scanProfiles(dir); len(profiles) > 0 {
+		f.sources = append(f.sources, source{
+			ID:       "agent",
+			Label:    "elastic-agent",
+			dir:      dir,
+			Profiles: profiles,
+		})
+	}
+
+	// Per-component profiles live under components/<id>/.
+	compRoot := filepath.Join(dir, "components")
+	entries, err := os.ReadDir(compRoot)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reading components dir: %w", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		d := filepath.Join(compRoot, e.Name())
+		profiles := scanProfiles(d)
+		if len(profiles) == 0 {
+			continue
+		}
+		f.sources = append(f.sources, source{
+			ID:       e.Name(),
+			Label:    e.Name(),
+			dir:      d,
+			Profiles: profiles,
+		})
+	}
+
+	if len(f.sources) == 0 {
+		return fmt.Errorf("no pprof files in %s", dir)
+	}
+	return nil
+}
+
+// scanProfiles returns the sorted list of profile names (e.g. "heap") found in dir.
+func scanProfiles(dir string) []string {
+	matches, _ := filepath.Glob(filepath.Join(dir, "*.pprof.gz"))
+	var names []string
+	for _, m := range matches {
+		names = append(names, strings.TrimSuffix(filepath.Base(m), ".pprof.gz"))
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (f *Feature) Nav() app.NavItem {
+	return app.NavItem{Label: "Profiles", Prefix: "/pprof"}
+}
+
+func (f *Feature) Routes() []app.Route {
+	return []app.Route{
+		{Pattern: "/pprof/", Handler: http.HandlerFunc(f.handleIndex)},
+		{Pattern: "/pprof/source", Handler: http.HandlerFunc(f.handleSource)},
+		{Pattern: "/pprof/view", Handler: http.HandlerFunc(f.handleView)},
+	}
+}
+
+// --- templates (inner HTML only; the shared layout provides the page shell) ---
+
+var indexTmpl = template.Must(template.New("pprof-index").Parse(
+	`<h2>Profiles</h2>
+<table>
+<tr><th>Source</th><th>Profiles</th></tr>
+{{range .}}
+<tr>
+  <td><a href="/pprof/source?id={{.ID}}">{{.Label}}</a></td>
+  <td>{{len .Profiles}}</td>
+</tr>
+{{end}}
+</table>`))
+
+var sourceTmpl = template.Must(template.New("pprof-source").Parse(
+	`<p><a href="/pprof/">&#8592; all sources</a></p>
+<h2>{{.Label}}</h2>
+<ul>
+{{range .Profiles}}
+<li><a href="/pprof/view?id={{$.ID}}&amp;profile={{.}}">{{.}}</a></li>
+{{end}}
+</ul>`))
+
+// --- handlers ---
+
+func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/pprof/" {
+		http.NotFound(w, r)
+		return
+	}
+	var buf bytes.Buffer
+	if err := indexTmpl.Execute(&buf, f.sources); err != nil {
+		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	app.RenderPage(w, r, template.HTML(buf.String()))
+}
+
+func (f *Feature) handleSource(w http.ResponseWriter, r *http.Request) {
+	src, ok := f.sourceByID(r.URL.Query().Get("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	var buf bytes.Buffer
+	if err := sourceTmpl.Execute(&buf, src); err != nil {
+		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	app.RenderPage(w, r, template.HTML(buf.String()))
+}
+
+// handleView starts a pprof web UI for the requested profile (reusing an
+// existing one if still alive) and redirects the browser to it.
+func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	src, ok := f.sourceByID(q.Get("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	profileName := q.Get("profile")
+	if !src.hasProfile(profileName) {
+		http.Error(w, "profile not found", http.StatusNotFound)
+		return
+	}
+
+	key := src.ID + "/" + profileName
+
+	// Reuse an existing server if it's still accepting connections.
+	if v, ok := f.running.Load(key); ok {
+		proc := v.(*pprofProcess)
+		if portAlive(proc.port) {
+			http.Redirect(w, r, fmt.Sprintf("http://localhost:%d", proc.port), http.StatusFound)
+			return
+		}
+		f.running.Delete(key)
+	}
+
+	port, err := freePort()
+	if err != nil {
+		http.Error(w, "no free port: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	f.running.Store(key, &pprofProcess{port: port})
+
+	profilePath := filepath.Join(src.dir, profileName+".pprof.gz")
+	go func() {
+		if err := driver.PProf(&driver.Options{
+			Flagset: &pprofFlagSet{httpAddr: fmt.Sprintf("localhost:%d", port), source: profilePath},
+			Fetch:   &pprofFetcher{},
+			UI:      &pprofUI{},
+		}); err != nil {
+			log.Printf("pprof %s: %v", key, err)
+			f.running.Delete(key)
+		}
+	}()
+
+	// Wait up to 5 s for the server to become ready.
+	deadline := time.Now().Add(5 * time.Second)
+	for !portAlive(port) {
+		if time.Now().After(deadline) {
+			http.Error(w, "pprof server did not start in time", http.StatusGatewayTimeout)
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("http://localhost:%d", port), http.StatusFound)
+}
+
+// --- pprof driver interface implementations ---
+
+// pprofFlagSet satisfies driver.FlagSet. It injects the HTTP address flag
+// and the profile path without touching os.Args.
+type pprofFlagSet struct {
+	httpAddr string // e.g. "localhost:12345"
+	source   string // absolute path to the .pprof.gz file
+}
+
+func (f *pprofFlagSet) Bool(name string, def bool, usage string) *bool {
+	v := def
+	return &v
+}
+
+func (f *pprofFlagSet) Int(name string, def int, usage string) *int {
+	v := def
+	return &v
+}
+
+func (f *pprofFlagSet) Float64(name string, def float64, usage string) *float64 {
+	v := def
+	return &v
+}
+
+func (f *pprofFlagSet) String(name string, def string, usage string) *string {
+	if name == "http" {
+		return &f.httpAddr
+	}
+	v := def
+	return &v
+}
+
+func (f *pprofFlagSet) StringList(name string, def string, usage string) *[]*string {
+	v := []*string{}
+	return &v
+}
+
+func (f *pprofFlagSet) ExtraUsage() string          { return "" }
+func (f *pprofFlagSet) AddExtraUsage(eu string)     {}
+func (f *pprofFlagSet) Parse(usage func()) []string { return []string{f.source} }
+
+// pprofFetcher satisfies driver.Fetcher by opening and parsing the profile
+// file whose path was returned from Parse.
+type pprofFetcher struct{}
+
+func (pprofFetcher) Fetch(src string, duration, timeout time.Duration) (*profile.Profile, string, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, "", fmt.Errorf("opening %s: %w", src, err)
+	}
+	defer f.Close()
+	prof, err := profile.Parse(f)
+	if err != nil {
+		return nil, "", fmt.Errorf("parsing %s: %w", src, err)
+	}
+	return prof, src, nil
+}
+
+// pprofUI satisfies driver.UI. It suppresses browser-open and logs messages
+// to the clue process stderr.
+type pprofUI struct{}
+
+func (pprofUI) ReadLine(prompt string) (string, error)      { return "", io.EOF }
+func (pprofUI) Print(args ...any)                    { log.Print(args...) }
+func (pprofUI) PrintErr(args ...any)                 { log.Print(args...) }
+func (pprofUI) IsTerminal() bool                             { return false }
+func (pprofUI) WantBrowser() bool                            { return false }
+func (pprofUI) SetAutoComplete(complete func(string) string) {}
+
+// --- helpers ---
+
+// freePort returns an available TCP port by briefly binding to :0.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "localhost:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// portAlive returns true if something is accepting TCP connections on port.
+func portAlive(port int) bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", port), 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+func (f *Feature) sourceByID(id string) (source, bool) {
+	for _, s := range f.sources {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return source{}, false
+}
+
+func (s source) hasProfile(name string) bool {
+	return slices.Contains(s.Profiles, name)
+}
