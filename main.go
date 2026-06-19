@@ -251,13 +251,31 @@ func rawToString(v any) string {
 	}
 }
 
+func findLogsDir(diagDir string) (string, error) {
+	logsDir := filepath.Join(diagDir, "logs")
+	entries, err := os.ReadDir(logsDir)
+	if err != nil {
+		return "", fmt.Errorf("opening logs/ in %s: %w", diagDir, err)
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "elastic-agent-") {
+			return filepath.Join(logsDir, e.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("no elastic-agent-* subdirectory found in %s", logsDir)
+}
+
 func load(dir string) (*store, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.ndjson"))
+	logsSubdir, err := findLogsDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files, err := filepath.Glob(filepath.Join(logsSubdir, "*.ndjson"))
 	if err != nil {
 		return nil, err
 	}
 	if len(files) == 0 {
-		log.Printf("warning: no .ndjson files found in %s", dir)
+		log.Printf("warning: no .ndjson files found in %s", logsSubdir)
 	}
 
 	byComponent := make(map[string][]record)
@@ -468,7 +486,7 @@ func (s *store) handleField(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	dir := flag.String("dir", ".", "directory to scan for .ndjson files")
+	dir := flag.String("dir", ".", "elastic-agent diagnostic directory (contains logs/elastic-agent-*/)")
 	port := flag.Int("port", 8080, "HTTP port to listen on")
 	flag.Parse()
 
