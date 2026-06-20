@@ -8,6 +8,7 @@ import (
 
 	"github.com/leehinman/clue/internal/app"
 	"github.com/leehinman/clue/internal/feature/files"
+	"github.com/leehinman/clue/internal/feature/logs"
 	"github.com/leehinman/clue/internal/feature/metrics"
 	"github.com/leehinman/clue/internal/feature/overview"
 	"github.com/leehinman/clue/internal/feature/pprof"
@@ -23,6 +24,7 @@ func main() {
 	reg := &app.Registry{}
 	reg.Add(overview.New(m))
 	reg.Add(m)
+	reg.Add(logs.New())
 	reg.Add(pprof.New())
 	reg.Add(files.New())
 
