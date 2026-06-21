@@ -19,6 +19,7 @@ type logEntry struct {
 	Timestamp time.Time
 	Level     string
 	Message   string
+	Raw       []byte
 }
 
 type store struct {
@@ -107,6 +108,7 @@ func loadFile(path string, byComponent map[string][]logEntry) (int, error) {
 			Log         struct {
 				Level string `json:"level"`
 			} `json:"log"`
+			LogLevel string `json:"log.level"`
 		}
 		if err := json.Unmarshal(line, &row); err != nil {
 			continue
@@ -124,10 +126,18 @@ func loadFile(path string, byComponent map[string][]logEntry) (int, error) {
 			compID = noComponent
 		}
 
+		level := row.Log.Level
+		if level == "" {
+			level = row.LogLevel
+		}
+
+		raw := make([]byte, len(line))
+		copy(raw, line)
 		byComponent[compID] = append(byComponent[compID], logEntry{
 			Timestamp: row.Timestamp,
-			Level:     row.Log.Level,
+			Level:     level,
 			Message:   row.Message,
+			Raw:       raw,
 		})
 		n++
 	}
