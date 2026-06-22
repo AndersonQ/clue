@@ -2,14 +2,18 @@
 
 ![clue](clue.png)
 
-**clue** is a web-based viewer for elastic-agent metrics logs. It reads an
-elastic-agent diagnostic bundle, extracts periodic metric snapshots ("Non-zero
-metrics in the last 30s" log lines), and presents them as an interactive
-browser UI.
+**clue** is a web-based viewer for elastic-agent diagnostic bundles. It reads
+the directory produced by `elastic-agent diagnostics` and presents the contents
+as an interactive browser UI, with views for the bundle overview, metrics,
+logs, pprof profiles, and raw files.
 
-For each component found in the logs, clue shows the set of metric fields
-reported over time. Numeric fields are rendered as line charts; non-numeric
-fields show a value-count summary.
+The overview page summarizes the agent version, host OS/arch, and configured
+components. The metrics view extracts the periodic "Non-zero metrics in the
+last 30s" snapshots from the logs and, for each component, renders numeric
+fields as line charts and non-numeric fields as value-count summaries. The
+logs view groups and filters log entries by component, the pprof view serves
+the bundled profiles through the standard `pprof` web UI, and the files view
+browses the other artifacts in the bundle.
 
 ## Building
 
