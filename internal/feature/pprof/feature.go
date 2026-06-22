@@ -32,17 +32,20 @@ type source struct {
 }
 
 type pprofProcess struct {
-	port int
+	port  int
+	ready chan struct{} // closed once the server is accepting connections (or failed)
+	err   error         // set before ready is closed, on startup failure
 }
 
 // Feature implements app.Feature for pprof profiles.
 type Feature struct {
 	sources []source
-	running sync.Map // "sourceID/profile" → *pprofProcess
+	mu      sync.Mutex
+	running map[string]*pprofProcess // "sourceID/profile" → process
 }
 
 // New returns an unloaded pprof Feature.
-func New() *Feature { return &Feature{} }
+func New() *Feature { return &Feature{running: make(map[string]*pprofProcess)} }
 
 // Name returns the feature's short identifier.
 func (f *Feature) Name() string { return "pprof" }
@@ -171,7 +174,8 @@ func (f *Feature) handleSource(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleView starts a pprof web UI for the requested profile (reusing an
-// existing one if still alive) and redirects the browser to it.
+// existing one if still running) and redirects the browser to it.
+// Concurrent requests for the same profile share a single startup attempt.
 func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	src, ok := f.sourceByID(q.Get("id"))
@@ -187,46 +191,73 @@ func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 
 	key := src.ID + "/" + profileName
 
-	// Reuse an existing server if it's still accepting connections.
-	if v, ok := f.running.Load(key); ok {
-		proc := v.(*pprofProcess)
-		if portAlive(proc.port) {
-			http.Redirect(w, r, fmt.Sprintf("http://localhost:%d", proc.port), http.StatusFound)
+	f.mu.Lock()
+	proc, exists := f.running[key]
+	if !exists {
+		port, err := freePort()
+		if err != nil {
+			f.mu.Unlock()
+			http.Error(w, "no free port: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		f.running.Delete(key)
+		proc = &pprofProcess{port: port, ready: make(chan struct{})}
+		f.running[key] = proc
+		f.mu.Unlock()
+
+		profilePath := filepath.Join(src.dir, profileName+".pprof.gz")
+
+		// Drive the pprof server; clean up the registry entry when it exits.
+		go func() {
+			if err := driver.PProf(&driver.Options{
+				Flagset: &pprofFlagSet{httpAddr: fmt.Sprintf("localhost:%d", port), source: profilePath},
+				Fetch:   &pprofFetcher{},
+				UI:      &pprofUI{},
+			}); err != nil {
+				log.Printf("pprof %s: %v", key, err)
+			}
+			f.mu.Lock()
+			if f.running[key] == proc {
+				delete(f.running, key)
+			}
+			f.mu.Unlock()
+		}()
+
+		// Signal waiters once the port is accepting connections (or on timeout).
+		go func() {
+			deadline := time.Now().Add(5 * time.Second)
+			for !portAlive(proc.port) {
+				if time.Now().After(deadline) {
+					proc.err = fmt.Errorf("pprof server did not start in time")
+					f.mu.Lock()
+					if f.running[key] == proc {
+						delete(f.running, key)
+					}
+					f.mu.Unlock()
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			close(proc.ready)
+		}()
+	} else {
+		f.mu.Unlock()
 	}
 
-	port, err := freePort()
-	if err != nil {
-		http.Error(w, "no free port: "+err.Error(), http.StatusInternalServerError)
+	// Wait for startup to complete (or context cancellation).
+	// proc.ready is already closed for an established server, so this returns immediately.
+	select {
+	case <-proc.ready:
+	case <-r.Context().Done():
+		http.Error(w, "request canceled", http.StatusServiceUnavailable)
 		return
 	}
-	f.running.Store(key, &pprofProcess{port: port})
 
-	profilePath := filepath.Join(src.dir, profileName+".pprof.gz")
-	go func() {
-		if err := driver.PProf(&driver.Options{
-			Flagset: &pprofFlagSet{httpAddr: fmt.Sprintf("localhost:%d", port), source: profilePath},
-			Fetch:   &pprofFetcher{},
-			UI:      &pprofUI{},
-		}); err != nil {
-			log.Printf("pprof %s: %v", key, err)
-			f.running.Delete(key)
-		}
-	}()
-
-	// Wait up to 5 s for the server to become ready.
-	deadline := time.Now().Add(5 * time.Second)
-	for !portAlive(port) {
-		if time.Now().After(deadline) {
-			http.Error(w, "pprof server did not start in time", http.StatusGatewayTimeout)
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	if proc.err != nil {
+		http.Error(w, "pprof server: "+proc.err.Error(), http.StatusInternalServerError)
+		return
 	}
 
-	http.Redirect(w, r, fmt.Sprintf("http://localhost:%d", port), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("http://localhost:%d", proc.port), http.StatusFound)
 }
 
 // --- pprof driver interface implementations ---

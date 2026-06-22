@@ -147,7 +147,7 @@ const maxFileSize = 2 << 20 // 2 MB
 func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 	rawPath := r.URL.Query().Get("path")
 	rel := filepath.Clean(filepath.FromSlash(rawPath))
-	if filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
+	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
@@ -162,9 +162,7 @@ func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 	content := string(data)
 	if len(data) > maxFileSize {
 		content = string(data[:maxFileSize]) + "\n... (truncated)"
-	}
-
-	if strings.HasSuffix(rel, ".json") {
+	} else if strings.HasSuffix(rel, ".json") {
 		var v any
 		if jsonErr := json.Unmarshal(data, &v); jsonErr == nil {
 			b, _ := json.MarshalIndent(v, "", "  ")

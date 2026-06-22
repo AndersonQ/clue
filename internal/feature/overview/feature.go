@@ -39,15 +39,21 @@ type pageData struct {
 	Charts []chartEntry
 }
 
+// SeriesProvider supplies per-component float64 time series for overview charts.
+// metrics.Feature satisfies this interface; any other implementation works too.
+type SeriesProvider interface {
+	ComponentSeries(segments []string) []metrics.FloatSeries
+}
+
 // Feature implements app.Feature for the bundle overview page.
 type Feature struct {
 	d data
-	m *metrics.Feature
+	m SeriesProvider
 }
 
-// New returns an unloaded overview Feature. The metrics Feature is used
-// to source the small summary charts shown on the overview page.
-func New(m *metrics.Feature) *Feature { return &Feature{m: m} }
+// New returns an unloaded overview Feature. m sources the summary charts shown
+// on the overview page; pass the metrics Feature or any SeriesProvider.
+func New(m SeriesProvider) *Feature { return &Feature{m: m} }
 
 // Name returns the feature's short identifier.
 func (f *Feature) Name() string { return "overview" }

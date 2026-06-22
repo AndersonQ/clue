@@ -3,10 +3,8 @@
 package metrics
 
 import (
-	"bytes"
 	"encoding/json"
 	"html/template"
-	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -66,6 +64,12 @@ type idEntry struct {
 type indexData struct {
 	Entries []idEntry
 	Total   int
+}
+
+// pathEntry is the presentation-layer form of a leaf metric path, ready for templates.
+type pathEntry struct {
+	Display string
+	URL     string
 }
 
 type componentPageData struct {
@@ -134,7 +138,7 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 		entries[i] = idEntry{ID: id, Count: count, URL: "/metrics/component?" + q.Encode()}
 		total += count
 	}
-	render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
+	app.Render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
 }
 
 func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
@@ -145,19 +149,31 @@ func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var otherPaths, datasetPaths []pathEntry
-	for _, p := range f.s.leafPaths[id] {
-		if strings.HasPrefix(p.Display, ".monitoring.dataset.") {
-			datasetPaths = append(datasetPaths, p)
+	for _, lp := range f.s.leafPaths[id] {
+		pe := leafPathToEntry(id, lp)
+		if strings.HasPrefix(lp.Display, ".monitoring.dataset.") {
+			datasetPaths = append(datasetPaths, pe)
 		} else {
-			otherPaths = append(otherPaths, p)
+			otherPaths = append(otherPaths, pe)
 		}
 	}
-	render(w, r, componentTmpl, componentPageData{
+	app.Render(w, r, componentTmpl, componentPageData{
 		ID:           id,
 		Count:        len(recs),
 		OtherPaths:   otherPaths,
 		DatasetPaths: datasetPaths,
 	})
+}
+
+// leafPathToEntry converts a store-level leafPath into a template-ready pathEntry
+// by building the URL at the HTTP layer rather than embedding it in the data store.
+func leafPathToEntry(compID string, lp leafPath) pathEntry {
+	segJSON, _ := json.Marshal(lp.Segments)
+	q := url.Values{"id": {compID}, "field": {string(segJSON)}}
+	return pathEntry{
+		Display: lp.Display,
+		URL:     "/metrics/field?" + q.Encode(),
+	}
 }
 
 func (f *Feature) handleField(w http.ResponseWriter, r *http.Request) {
@@ -176,70 +192,80 @@ func (f *Feature) handleField(w http.ResponseWriter, r *http.Request) {
 	title := "." + strings.Join(segments, ".")
 	backURL := "/metrics/component?" + url.Values{"id": {id}}.Encode()
 
-	// Single pass: collect float values and detect any non-float values.
-	var floatVals []float64
-	var floatLabels []string
-	hasNonFloat := false
+	floatVals, floatLabels, hasNonFloat := collectFieldFloats(recs, segments)
+	if !hasNonFloat && len(floatVals) > 0 {
+		renderFieldChart(w, r, title, backURL, floatVals, floatLabels)
+	} else {
+		renderFieldCounts(w, r, title, backURL, recs, segments)
+	}
+}
+
+// collectFieldFloats extracts all numeric values for segments across recs.
+// hasNonFloat is true if any record has a non-numeric (or unparseable) value.
+func collectFieldFloats(recs []record, segments []string) (vals []float64, labels []string, hasNonFloat bool) {
 	for _, rec := range recs {
 		v, ok := extractRaw(rec.Raw, segments)
 		if !ok {
 			continue
 		}
-		if fv, isFloat := v.(float64); isFloat {
-			floatVals = append(floatVals, fv)
-			floatLabels = append(floatLabels, rec.Timestamp.Format("15:04:05"))
+		if n, isNum := v.(json.Number); isNum {
+			if fv, err := n.Float64(); err == nil {
+				vals = append(vals, fv)
+				labels = append(labels, rec.Timestamp.Format("15:04:05"))
+			} else {
+				hasNonFloat = true
+			}
 		} else {
 			hasNonFloat = true
 		}
 	}
+	return
+}
 
-	data := fieldPageData{BackURL: backURL, Title: title}
-
-	if !hasNonFloat && len(floatVals) > 0 {
-		opt := charts.LineChartOption{
-			Title:      charts.TitleOption{Text: title},
-			XAxis:      charts.XAxisOption{Labels: floatLabels},
-			YAxis:      make([]charts.YAxisOption, 1),
-			SeriesList: charts.NewSeriesListLine([][]float64{floatVals}),
-		}
-		painter := charts.NewPainter(charts.PainterOptions{
-			OutputFormat: charts.ChartOutputSVG,
-			Width:        900,
-			Height:       400,
-		})
-		if err := painter.LineChart(opt); err != nil {
-			http.Error(w, "chart render: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		b, err := painter.Bytes()
-		if err != nil {
-			http.Error(w, "chart bytes: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		data.SVG = template.HTML(b)
-	} else {
-		counts := make(map[string]int)
-		for _, rec := range recs {
-			v, ok := extractRaw(rec.Raw, segments)
-			if !ok {
-				continue
-			}
-			counts[rawToString(v)]++
-		}
-		vc := make([]valueCount, 0, len(counts))
-		for val, n := range counts {
-			vc = append(vc, valueCount{Value: val, Count: n})
-		}
-		sort.Slice(vc, func(i, j int) bool {
-			if vc[i].Count != vc[j].Count {
-				return vc[i].Count > vc[j].Count
-			}
-			return vc[i].Value < vc[j].Value
-		})
-		data.Counts = vc
+func renderFieldChart(w http.ResponseWriter, r *http.Request, title, backURL string, vals []float64, labels []string) {
+	opt := charts.LineChartOption{
+		Title:      charts.TitleOption{Text: title},
+		XAxis:      charts.XAxisOption{Labels: labels},
+		YAxis:      make([]charts.YAxisOption, 1),
+		SeriesList: charts.NewSeriesListLine([][]float64{vals}),
 	}
+	painter := charts.NewPainter(charts.PainterOptions{
+		OutputFormat: charts.ChartOutputSVG,
+		Width:        900,
+		Height:       400,
+	})
+	if err := painter.LineChart(opt); err != nil {
+		http.Error(w, "chart render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	b, err := painter.Bytes()
+	if err != nil {
+		http.Error(w, "chart bytes: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	app.Render(w, r, fieldTmpl, fieldPageData{BackURL: backURL, Title: title, SVG: template.HTML(b)})
+}
 
-	render(w, r, fieldTmpl, data)
+func renderFieldCounts(w http.ResponseWriter, r *http.Request, title, backURL string, recs []record, segments []string) {
+	counts := make(map[string]int)
+	for _, rec := range recs {
+		v, ok := extractRaw(rec.Raw, segments)
+		if !ok {
+			continue
+		}
+		counts[rawToString(v)]++
+	}
+	vc := make([]valueCount, 0, len(counts))
+	for val, n := range counts {
+		vc = append(vc, valueCount{Value: val, Count: n})
+	}
+	sort.Slice(vc, func(i, j int) bool {
+		if vc[i].Count != vc[j].Count {
+			return vc[i].Count > vc[j].Count
+		}
+		return vc[i].Value < vc[j].Value
+	})
+	app.Render(w, r, fieldTmpl, fieldPageData{BackURL: backURL, Title: title, Counts: vc})
 }
 
 // FloatSeries holds a component's extracted float64 time series.
@@ -263,9 +289,11 @@ func (f *Feature) ComponentSeries(segments []string) []FloatSeries {
 			if !ok {
 				continue
 			}
-			if fv, isFloat := v.(float64); isFloat {
-				vals = append(vals, fv)
-				labels = append(labels, rec.Timestamp.Format("15:04:05"))
+			if n, isNum := v.(json.Number); isNum {
+				if fv, err := n.Float64(); err == nil {
+					vals = append(vals, fv)
+					labels = append(labels, rec.Timestamp.Format("15:04:05"))
+				}
 			}
 		}
 		if len(vals) > 0 {
@@ -273,15 +301,4 @@ func (f *Feature) ComponentSeries(segments []string) []FloatSeries {
 		}
 	}
 	return result
-}
-
-// render executes tmpl with data and wraps the result in the shared page layout.
-func render(w http.ResponseWriter, r *http.Request, tmpl *template.Template, data any) {
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		log.Printf("%s template: %v", tmpl.Name(), err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	app.RenderPage(w, r, template.HTML(buf.String()))
 }

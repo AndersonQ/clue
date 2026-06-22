@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"html/template"
+	"log"
 	"net/http"
 )
 
@@ -48,6 +49,18 @@ var homeTmpl = template.Must(template.New("home").Parse(
 <ul>
 {{range .}}<li><a href="{{.Prefix}}/">{{.Label}}</a></li>
 {{end}}</ul>`))
+
+// Render executes tmpl with data and writes the result using RenderPage.
+// It is the standard way for features to render a template into the shared layout.
+func Render(w http.ResponseWriter, r *http.Request, tmpl *template.Template, data any) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		log.Printf("%s template: %v", tmpl.Name(), err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	RenderPage(w, r, template.HTML(buf.String()))
+}
 
 // RenderPage writes a complete HTML page using the shared layout.
 // content is the feature's inner HTML, already executed into a buffer.

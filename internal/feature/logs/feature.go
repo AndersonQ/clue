@@ -3,9 +3,7 @@
 package logs
 
 import (
-	"bytes"
 	"html/template"
-	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -167,7 +165,7 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 		entries[i] = idEntry{ID: id, Count: count, URL: "/logs/component?" + q.Encode()}
 		total += count
 	}
-	render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
+	app.Render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
 }
 
 func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +186,7 @@ func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
 		levels = append(levels, l)
 	}
 	sort.Strings(levels)
-	render(w, r, componentTmpl, componentPageData{
+	app.Render(w, r, componentTmpl, componentPageData{
 		ID:      id,
 		Entries: entries,
 		Levels:  levels,
@@ -209,14 +207,4 @@ func (f *Feature) handleRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(entries[idx].Raw)
-}
-
-func render(w http.ResponseWriter, r *http.Request, tmpl *template.Template, data any) {
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		log.Printf("%s template: %v", tmpl.Name(), err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	app.RenderPage(w, r, template.HTML(buf.String()))
 }

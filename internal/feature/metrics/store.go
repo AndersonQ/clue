@@ -1,16 +1,15 @@
 package metrics
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/leehinman/clue/internal/bundle"
 )
 
 const targetMessage = "Non-zero metrics in the last 30s"
@@ -20,52 +19,29 @@ type record struct {
 	Raw       []byte
 }
 
-type pathEntry struct {
-	Display string // ".monitoring.metrics.system.load.1"
-	URL     string // pre-built href to /metrics/field
+type leafPath struct {
+	Display  string   // ".monitoring.metrics.system.load.1"
+	Segments []string // individual path segments for field lookup
 }
 
 type store struct {
 	byComponent map[string][]record
 	ids         []string
-	leafPaths   map[string][]pathEntry
-}
-
-func findLogsDir(diagDir string) (string, error) {
-	logsDir := filepath.Join(diagDir, "logs")
-	entries, err := os.ReadDir(logsDir)
-	if err != nil {
-		return "", fmt.Errorf("opening logs/ in %s: %w", diagDir, err)
-	}
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "elastic-agent-") {
-			return filepath.Join(logsDir, e.Name()), nil
-		}
-	}
-	return "", fmt.Errorf("no elastic-agent-* subdirectory found in %s", logsDir)
+	leafPaths   map[string][]leafPath
 }
 
 func load(dir string) (*store, error) {
-	logsSubdir, err := findLogsDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	files, err := filepath.Glob(filepath.Join(logsSubdir, "*.ndjson"))
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		log.Printf("warning: no .ndjson files found in %s", logsSubdir)
-	}
-
 	byComponent := make(map[string][]record)
-	for _, f := range files {
-		n, err := loadFile(f, byComponent)
-		if err != nil {
-			log.Printf("warning: %s: %v", f, err)
-		} else {
-			log.Printf("  %s: %d matching records", f, n)
+	if err := bundle.ScanLogs(dir, func(rec bundle.LogRecord) {
+		if rec.Message != targetMessage || rec.ComponentID == "" {
+			return
 		}
+		byComponent[rec.ComponentID] = append(byComponent[rec.ComponentID], record{
+			Timestamp: rec.Timestamp,
+			Raw:       rec.Raw,
+		})
+	}); err != nil {
+		return nil, err
 	}
 
 	for id := range byComponent {
@@ -80,58 +56,13 @@ func load(dir string) (*store, error) {
 	}
 	sort.Strings(ids)
 
-	leafPaths := make(map[string][]pathEntry, len(ids))
+	leafPaths := make(map[string][]leafPath, len(ids))
 	for _, id := range ids {
-		leafPaths[id] = buildLeafPaths(id, byComponent[id])
+		leafPaths[id] = buildLeafPaths(byComponent[id])
 		log.Printf("  %s: %d leaf fields", id, len(leafPaths[id]))
 	}
 
 	return &store{byComponent: byComponent, ids: ids, leafPaths: leafPaths}, nil
-}
-
-func loadFile(path string, byComponent map[string][]record) (int, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = f.Close() }()
-
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-
-	n := 0
-	for scanner.Scan() {
-		line := scanner.Bytes()
-
-		var row struct {
-			Timestamp time.Time `json:"@timestamp"`
-			Message   string    `json:"message"`
-			Component struct {
-				ID string `json:"id"`
-			} `json:"component"`
-			ComponentID string `json:"component.id"`
-		}
-		if err := json.Unmarshal(line, &row); err != nil {
-			continue
-		}
-		compID := row.Component.ID
-		if compID == "" {
-			compID = row.ComponentID
-		}
-		if row.Message != targetMessage || compID == "" {
-			continue
-		}
-
-		raw := make([]byte, len(line))
-		copy(raw, line)
-		byComponent[compID] = append(byComponent[compID], record{
-			Timestamp: row.Timestamp,
-			Raw:       raw,
-		})
-		n++
-	}
-
-	return n, scanner.Err()
 }
 
 // collectLeaves recursively walks a decoded JSON value and appends leaf
@@ -163,7 +94,7 @@ func collectLeaves(v any, segments []string, seen map[string]bool, result *[][]s
 	}
 }
 
-func buildLeafPaths(compID string, records []record) []pathEntry {
+func buildLeafPaths(records []record) []leafPath {
 	seen := make(map[string]bool)
 	var allSegs [][]string
 
@@ -185,21 +116,21 @@ func buildLeafPaths(compID string, records []record) []pathEntry {
 		return strings.Join(allSegs[i], ".") < strings.Join(allSegs[j], ".")
 	})
 
-	entries := make([]pathEntry, len(allSegs))
+	entries := make([]leafPath, len(allSegs))
 	for i, segs := range allSegs {
-		segJSON, _ := json.Marshal(segs)
-		q := url.Values{"id": {compID}, "field": {string(segJSON)}}
-		entries[i] = pathEntry{
-			Display: "." + strings.Join(segs, "."),
-			URL:     "/metrics/field?" + q.Encode(),
+		entries[i] = leafPath{
+			Display:  "." + strings.Join(segs, "."),
+			Segments: segs,
 		}
 	}
 	return entries
 }
 
 func extractRaw(raw []byte, segments []string) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := dec.Decode(&doc); err != nil {
 		return nil, false
 	}
 	cur := doc
@@ -220,8 +151,8 @@ func rawToString(v any) string {
 	switch val := v.(type) {
 	case string:
 		return val
-	case float64:
-		return fmt.Sprintf("%g", val)
+	case json.Number:
+		return val.String() // preserves original representation, e.g. "1234567" not "1.234567e+06"
 	case bool:
 		return fmt.Sprintf("%v", val)
 	case nil:
