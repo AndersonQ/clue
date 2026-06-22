@@ -27,7 +27,7 @@ import (
 type source struct {
 	ID       string   // "agent" or component ID, e.g. "cel-19e46187-..."
 	Label    string   // display name
-	dir      string   // absolute directory containing *.pprof.gz files
+	dir      string   // absolute directory containing *.pprof.gz or *.pprof files
 	Profiles []string // sorted profile names: "allocs", "goroutine", "heap", ...
 }
 
@@ -96,15 +96,43 @@ func (f *Feature) Load(dir string) error {
 	return nil
 }
 
-// scanProfiles returns the sorted list of profile names (e.g. "heap") found in dir.
+// profileSuffixes lists the recognized profile file extensions, in
+// preferred order when resolving a name to an on-disk file.
+var profileSuffixes = []string{".pprof.gz", ".pprof"}
+
+// scanProfiles returns the sorted list of profile names (e.g. "heap") found
+// in dir, matching either profile extension. If both compressed and
+// uncompressed forms are present for the same name, the name is reported once.
 func scanProfiles(dir string) []string {
-	matches, _ := filepath.Glob(filepath.Join(dir, "*.pprof.gz"))
-	var names []string
-	for _, m := range matches {
-		names = append(names, strings.TrimSuffix(filepath.Base(m), ".pprof.gz"))
+	seen := make(map[string]struct{})
+	for _, suffix := range profileSuffixes {
+		matches, _ := filepath.Glob(filepath.Join(dir, "*"+suffix))
+		for _, m := range matches {
+			seen[strings.TrimSuffix(filepath.Base(m), suffix)] = struct{}{}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(seen))
+	for n := range seen {
+		names = append(names, n)
 	}
 	sort.Strings(names)
 	return names
+}
+
+// resolveProfilePath returns the on-disk path for the given profile name in
+// dir, preferring a .pprof.gz file but falling back to .pprof. Returns ""
+// if neither exists.
+func resolveProfilePath(dir, name string) string {
+	for _, suffix := range profileSuffixes {
+		p := filepath.Join(dir, name+suffix)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 // Nav returns the nav bar entry for the pprof feature.
@@ -200,11 +228,16 @@ func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no free port: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+		profilePath := resolveProfilePath(src.dir, profileName)
+		if profilePath == "" {
+			f.mu.Unlock()
+			http.Error(w, "profile file not found", http.StatusNotFound)
+			return
+		}
+
 		proc = &pprofProcess{port: port, ready: make(chan struct{})}
 		f.running[key] = proc
 		f.mu.Unlock()
-
-		profilePath := filepath.Join(src.dir, profileName+".pprof.gz")
 
 		// Drive the pprof server; clean up the registry entry when it exits.
 		go func() {
@@ -266,7 +299,7 @@ func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 // and the profile path without touching os.Args.
 type pprofFlagSet struct {
 	httpAddr string // e.g. "localhost:12345"
-	source   string // absolute path to the .pprof.gz file
+	source   string // absolute path to the profile file (.pprof.gz or .pprof)
 }
 
 func (f *pprofFlagSet) Bool(name string, def bool, usage string) *bool { //nolint:revive // signature required by driver.FlagSet

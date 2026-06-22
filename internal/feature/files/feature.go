@@ -84,7 +84,7 @@ func scanFiles(dir, root string) []fileEntry {
 			continue
 		}
 		name := e.Name()
-		if strings.HasSuffix(name, ".pprof.gz") {
+		if strings.HasSuffix(name, ".pprof.gz") || strings.HasSuffix(name, ".pprof") {
 			continue
 		}
 		rel, err := filepath.Rel(root, filepath.Join(dir, name))
