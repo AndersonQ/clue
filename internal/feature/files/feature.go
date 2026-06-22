@@ -1,3 +1,5 @@
+// Package files serves a browser view of the non-pprof artifacts in an
+// elastic-agent diagnostic bundle.
 package files
 
 import (
@@ -30,11 +32,18 @@ type Feature struct {
 	sections []section
 }
 
+// New returns an unloaded files Feature.
 func New() *Feature { return &Feature{} }
 
-func (f *Feature) Name() string   { return "files" }
+// Name returns the feature's short identifier.
+func (f *Feature) Name() string { return "files" }
+
+// Prefix returns the URL prefix owned by this feature.
 func (f *Feature) Prefix() string { return "/files" }
 
+// Load scans the bundle directory for files to expose. It records the
+// top-level files and any files found under components/<id>/, and returns
+// an error if nothing is found.
 func (f *Feature) Load(dir string) error {
 	f.dir = dir
 
@@ -88,10 +97,12 @@ func scanFiles(dir, root string) []fileEntry {
 	return result
 }
 
+// Nav returns the nav bar entry for the files feature.
 func (f *Feature) Nav() app.NavItem {
 	return app.NavItem{Label: "Files", Prefix: "/files"}
 }
 
+// Routes returns the HTTP handlers this feature registers.
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/files/", Handler: http.HandlerFunc(f.handleIndex)},

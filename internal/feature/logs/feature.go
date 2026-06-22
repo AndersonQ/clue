@@ -1,3 +1,5 @@
+// Package logs serves a browser view of the elastic-agent log entries
+// found in an elastic-agent diagnostic bundle.
 package logs
 
 import (
@@ -17,11 +19,16 @@ type Feature struct {
 	s *store
 }
 
+// New returns an unloaded logs Feature.
 func New() *Feature { return &Feature{} }
 
-func (f *Feature) Name() string   { return "logs" }
+// Name returns the feature's short identifier.
+func (f *Feature) Name() string { return "logs" }
+
+// Prefix returns the URL prefix owned by this feature.
 func (f *Feature) Prefix() string { return "/logs" }
 
+// Load parses log entries from the bundle directory into the in-memory store.
 func (f *Feature) Load(dir string) error {
 	s, err := load(dir)
 	if err != nil {
@@ -31,10 +38,12 @@ func (f *Feature) Load(dir string) error {
 	return nil
 }
 
+// Nav returns the nav bar entry for the logs feature.
 func (f *Feature) Nav() app.NavItem {
 	return app.NavItem{Label: "Logs", Prefix: "/logs"}
 }
 
+// Routes returns the HTTP handlers this feature registers.
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/logs/", Handler: http.HandlerFunc(f.handleIndex)},
@@ -199,7 +208,7 @@ func (f *Feature) handleRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(entries[idx].Raw)
+	_, _ = w.Write(entries[idx].Raw)
 }
 
 func render(w http.ResponseWriter, r *http.Request, tmpl *template.Template, data any) {

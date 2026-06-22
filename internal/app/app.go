@@ -1,3 +1,5 @@
+// Package app defines the Feature contract and a Registry that mounts
+// features onto an http.ServeMux with a shared navigation bar.
 package app
 
 import (
@@ -33,8 +35,8 @@ type Route struct {
 // omitted from the nav bar and its routes are not registered.
 // Nav and Routes are only called after a successful Load.
 type Feature interface {
-	Name() string         // short identifier: "metrics", "pprof"
-	Prefix() string       // URL prefix owned exclusively by this feature
+	Name() string          // short identifier: "metrics", "pprof"
+	Prefix() string        // URL prefix owned exclusively by this feature
 	Load(dir string) error // parse data from the bundle directory
 	Nav() NavItem          // nav bar entry (only called after Load succeeds)
 	Routes() []Route       // handlers to register (only called after Load succeeds)
@@ -116,7 +118,10 @@ func (reg *Registry) Build(dir string) *http.ServeMux {
 				return
 			}
 			var buf bytes.Buffer
-			homeTmpl.Execute(&buf, navItems)
+			if err := homeTmpl.Execute(&buf, navItems); err != nil {
+				http.Error(w, "home render: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
 			RenderPage(w, r, template.HTML(buf.String()))
 		}), homeNav))
 	}

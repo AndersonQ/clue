@@ -1,3 +1,5 @@
+// Package metrics serves a browser view of the periodic "Non-zero metrics
+// in the last 30s" snapshots found in elastic-agent diagnostic bundle logs.
 package metrics
 
 import (
@@ -19,11 +21,17 @@ type Feature struct {
 	s *store
 }
 
+// New returns an unloaded metrics Feature.
 func New() *Feature { return &Feature{} }
 
-func (f *Feature) Name() string   { return "metrics" }
+// Name returns the feature's short identifier.
+func (f *Feature) Name() string { return "metrics" }
+
+// Prefix returns the URL prefix owned by this feature.
 func (f *Feature) Prefix() string { return "/metrics" }
 
+// Load extracts the periodic "Non-zero metrics in the last 30s" snapshots
+// from the bundle's logs into the in-memory store.
 func (f *Feature) Load(dir string) error {
 	s, err := load(dir)
 	if err != nil {
@@ -33,10 +41,12 @@ func (f *Feature) Load(dir string) error {
 	return nil
 }
 
+// Nav returns the nav bar entry for the metrics feature.
 func (f *Feature) Nav() app.NavItem {
 	return app.NavItem{Label: "Metrics", Prefix: "/metrics"}
 }
 
+// Routes returns the HTTP handlers this feature registers.
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/metrics/", Handler: http.HandlerFunc(f.handleIndex)},

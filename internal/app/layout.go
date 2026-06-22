@@ -59,5 +59,5 @@ func RenderPage(w http.ResponseWriter, r *http.Request, content template.HTML) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	buf.WriteTo(w)
+	_, _ = buf.WriteTo(w)
 }

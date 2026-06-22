@@ -1,3 +1,5 @@
+// Package overview serves the bundle landing page summarizing agent
+// version, OS, architecture, and configured components.
 package overview
 
 import (
@@ -43,11 +45,19 @@ type Feature struct {
 	m *metrics.Feature
 }
 
+// New returns an unloaded overview Feature. The metrics Feature is used
+// to source the small summary charts shown on the overview page.
 func New(m *metrics.Feature) *Feature { return &Feature{m: m} }
 
-func (f *Feature) Name() string   { return "overview" }
+// Name returns the feature's short identifier.
+func (f *Feature) Name() string { return "overview" }
+
+// Prefix returns the URL prefix owned by this feature.
 func (f *Feature) Prefix() string { return "/" }
 
+// Load reads version.txt, agent-info.yaml, and state.yml from the bundle
+// directory. Missing files are tolerated; the corresponding cells render
+// empty.
 func (f *Feature) Load(dir string) error {
 	if b, err := os.ReadFile(filepath.Join(dir, "version.txt")); err == nil {
 		for line := range strings.SplitSeq(string(b), "\n") {
@@ -61,8 +71,12 @@ func (f *Feature) Load(dir string) error {
 	if b, err := os.ReadFile(filepath.Join(dir, "agent-info.yaml")); err == nil {
 		var info struct {
 			Metadata struct {
-				OS   struct{ Fullname string `yaml:"fullname"` } `yaml:"os"`
-				Host struct{ Arch string `yaml:"arch"` } `yaml:"host"`
+				OS struct {
+					Fullname string `yaml:"fullname"`
+				} `yaml:"os"`
+				Host struct {
+					Arch string `yaml:"arch"`
+				} `yaml:"host"`
 			} `yaml:"metadata"`
 		}
 		if err := yaml.Unmarshal(b, &info); err == nil {
@@ -88,10 +102,12 @@ func (f *Feature) Load(dir string) error {
 	return nil // overview always loads; missing files show empty cells
 }
 
+// Nav returns the nav bar entry for the overview feature.
 func (f *Feature) Nav() app.NavItem {
 	return app.NavItem{Label: "Overview", Prefix: "/"}
 }
 
+// Routes returns the HTTP handlers this feature registers.
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/", Handler: http.HandlerFunc(f.handleIndex)},

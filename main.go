@@ -1,3 +1,4 @@
+// Command clue is a web-based viewer for elastic-agent diagnostic bundles.
 package main
 
 import (
@@ -15,7 +16,7 @@ import (
 )
 
 func main() {
-	dir  := flag.String("dir", ".", "elastic-agent diagnostic directory")
+	dir := flag.String("dir", ".", "elastic-agent diagnostic directory")
 	port := flag.Int("port", 8080, "HTTP port to listen on")
 	flag.Parse()
 

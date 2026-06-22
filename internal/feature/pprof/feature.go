@@ -1,3 +1,5 @@
+// Package pprof exposes the pprof profiles bundled in an elastic-agent
+// diagnostic directory through the standard pprof web UI.
 package pprof
 
 import (
@@ -39,11 +41,18 @@ type Feature struct {
 	running sync.Map // "sourceID/profile" → *pprofProcess
 }
 
+// New returns an unloaded pprof Feature.
 func New() *Feature { return &Feature{} }
 
-func (f *Feature) Name() string   { return "pprof" }
+// Name returns the feature's short identifier.
+func (f *Feature) Name() string { return "pprof" }
+
+// Prefix returns the URL prefix owned by this feature.
 func (f *Feature) Prefix() string { return "/pprof" }
 
+// Load discovers pprof sources in the bundle: agent-level profiles at the
+// bundle root plus per-component profiles under components/<id>/. It
+// returns an error if no profiles are found.
 func (f *Feature) Load(dir string) error {
 	// Agent-level profiles sit at the bundle root.
 	if profiles := scanProfiles(dir); len(profiles) > 0 {
@@ -95,10 +104,12 @@ func scanProfiles(dir string) []string {
 	return names
 }
 
+// Nav returns the nav bar entry for the pprof feature.
 func (f *Feature) Nav() app.NavItem {
 	return app.NavItem{Label: "Profiles", Prefix: "/pprof"}
 }
 
+// Routes returns the HTTP handlers this feature registers.
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/pprof/", Handler: http.HandlerFunc(f.handleIndex)},
@@ -227,22 +238,22 @@ type pprofFlagSet struct {
 	source   string // absolute path to the .pprof.gz file
 }
 
-func (f *pprofFlagSet) Bool(name string, def bool, usage string) *bool {
+func (f *pprofFlagSet) Bool(name string, def bool, usage string) *bool { //nolint:revive // signature required by driver.FlagSet
 	v := def
 	return &v
 }
 
-func (f *pprofFlagSet) Int(name string, def int, usage string) *int {
+func (f *pprofFlagSet) Int(name string, def int, usage string) *int { //nolint:revive // signature required by driver.FlagSet
 	v := def
 	return &v
 }
 
-func (f *pprofFlagSet) Float64(name string, def float64, usage string) *float64 {
+func (f *pprofFlagSet) Float64(name string, def float64, usage string) *float64 { //nolint:revive // signature required by driver.FlagSet
 	v := def
 	return &v
 }
 
-func (f *pprofFlagSet) String(name string, def string, usage string) *string {
+func (f *pprofFlagSet) String(name string, def string, usage string) *string { //nolint:revive // signature required by driver.FlagSet
 	if name == "http" {
 		return &f.httpAddr
 	}
@@ -250,25 +261,25 @@ func (f *pprofFlagSet) String(name string, def string, usage string) *string {
 	return &v
 }
 
-func (f *pprofFlagSet) StringList(name string, def string, usage string) *[]*string {
+func (f *pprofFlagSet) StringList(name string, def string, usage string) *[]*string { //nolint:revive // signature required by driver.FlagSet
 	v := []*string{}
 	return &v
 }
 
 func (f *pprofFlagSet) ExtraUsage() string          { return "" }
-func (f *pprofFlagSet) AddExtraUsage(eu string)     {}
-func (f *pprofFlagSet) Parse(usage func()) []string { return []string{f.source} }
+func (f *pprofFlagSet) AddExtraUsage(eu string)     {}                            //nolint:revive // signature required by driver.FlagSet
+func (f *pprofFlagSet) Parse(usage func()) []string { return []string{f.source} } //nolint:revive // signature required by driver.FlagSet
 
 // pprofFetcher satisfies driver.Fetcher by opening and parsing the profile
 // file whose path was returned from Parse.
 type pprofFetcher struct{}
 
-func (pprofFetcher) Fetch(src string, duration, timeout time.Duration) (*profile.Profile, string, error) {
+func (pprofFetcher) Fetch(src string, duration, timeout time.Duration) (*profile.Profile, string, error) { //nolint:revive // signature required by driver.Fetcher
 	f, err := os.Open(src)
 	if err != nil {
 		return nil, "", fmt.Errorf("opening %s: %w", src, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	prof, err := profile.Parse(f)
 	if err != nil {
 		return nil, "", fmt.Errorf("parsing %s: %w", src, err)
@@ -280,12 +291,12 @@ func (pprofFetcher) Fetch(src string, duration, timeout time.Duration) (*profile
 // to the clue process stderr.
 type pprofUI struct{}
 
-func (pprofUI) ReadLine(prompt string) (string, error)      { return "", io.EOF }
-func (pprofUI) Print(args ...any)                    { log.Print(args...) }
-func (pprofUI) PrintErr(args ...any)                 { log.Print(args...) }
+func (pprofUI) ReadLine(prompt string) (string, error)       { return "", io.EOF } //nolint:revive // signature required by driver.UI
+func (pprofUI) Print(args ...any)                            { log.Print(args...) }
+func (pprofUI) PrintErr(args ...any)                         { log.Print(args...) }
 func (pprofUI) IsTerminal() bool                             { return false }
 func (pprofUI) WantBrowser() bool                            { return false }
-func (pprofUI) SetAutoComplete(complete func(string) string) {}
+func (pprofUI) SetAutoComplete(complete func(string) string) {} //nolint:revive // signature required by driver.UI
 
 // --- helpers ---
 
@@ -295,7 +306,7 @@ func freePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -305,7 +316,7 @@ func portAlive(port int) bool {
 	if err != nil {
 		return false
 	}
-	conn.Close()
+	_ = conn.Close()
 	return true
 }
 
