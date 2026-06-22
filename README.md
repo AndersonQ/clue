@@ -41,7 +41,8 @@ Then open http://localhost:8080 in your browser.
 
 ### Options
 
-| Flag    | Default | Description                                                               |
-|---------|---------|---------------------------------------------------------------------------|
-| `-dir`  | `.`     | Elastic-agent diagnostic directory (must contain `logs/elastic-agent-*/`) |
-| `-port` | `8080`  | HTTP port to listen on                                                    |
+| Flag    | Default | Description                                                                                       |
+|---------|---------|---------------------------------------------------------------------------------------------------|
+| `-dir`  | `.`     | Elastic-agent diagnostic directory (must contain `logs/elastic-agent-*/`)                         |
+| `-port` | `8080`  | HTTP port to listen on                                                                            |
+| `-tmp`  | (none)  | Parent directory for the pprof cache (default: system temp). The cache itself is removed on exit. |

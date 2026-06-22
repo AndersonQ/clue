@@ -39,13 +39,23 @@ type pprofProcess struct {
 
 // Feature implements app.Feature for pprof profiles.
 type Feature struct {
-	sources []source
-	mu      sync.Mutex
-	running map[string]*pprofProcess // "sourceID/profile" → process
+	sources   []source
+	mu        sync.Mutex
+	running   map[string]*pprofProcess // "sourceID/profile" → process
+	parentDir string                   // parent directory for the per-process tmp dir; "" means system default
+	tmpDir    string                   // per-process PPROF_TMPDIR, removed by Close
 }
 
-// New returns an unloaded pprof Feature.
-func New() *Feature { return &Feature{running: make(map[string]*pprofProcess)} }
+// New returns an unloaded pprof Feature. parentDir is the parent under
+// which Load creates a unique pprof cache directory; if empty, the system
+// default temporary directory is used. The cache directory itself is
+// always removed on Close.
+func New(parentDir string) *Feature {
+	return &Feature{
+		running:   make(map[string]*pprofProcess),
+		parentDir: parentDir,
+	}
+}
 
 // Name returns the feature's short identifier.
 func (f *Feature) Name() string { return "pprof" }
@@ -93,7 +103,38 @@ func (f *Feature) Load(dir string) error {
 	if len(f.sources) == 0 {
 		return fmt.Errorf("no pprof files in %s", dir)
 	}
+
+	// Redirect pprof's cache out of $HOME/pprof into a temp dir we own and
+	// will remove on Close. If either step fails, log and fall back to the
+	// pprof default rather than failing the feature.
+	if f.parentDir != "" {
+		if err := os.MkdirAll(f.parentDir, 0o700); err != nil {
+			log.Printf("pprof: creating parent tmpdir %s: %v (falling back to default)", f.parentDir, err)
+			f.parentDir = ""
+		}
+	}
+	if tmp, err := os.MkdirTemp(f.parentDir, "clue-pprof-*"); err != nil {
+		log.Printf("pprof: creating tmpdir: %v (falling back to default)", err)
+	} else {
+		f.tmpDir = tmp
+		if err := os.Setenv("PPROF_TMPDIR", tmp); err != nil {
+			log.Printf("pprof: setting PPROF_TMPDIR: %v", err)
+		}
+	}
+
 	return nil
+}
+
+// Close removes the per-process pprof cache directory created by Load.
+// It is safe to call when Load was never called or failed.
+func (f *Feature) Close() {
+	if f.tmpDir == "" {
+		return
+	}
+	if err := os.RemoveAll(f.tmpDir); err != nil {
+		log.Printf("pprof: removing tmpdir %s: %v", f.tmpDir, err)
+	}
+	f.tmpDir = ""
 }
 
 // profileSuffixes lists the recognized profile file extensions, in
