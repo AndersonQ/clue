@@ -10,11 +10,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
-// FindLogsDir returns the path to the elastic-agent-* subdirectory under diagDir/logs/.
+// FindLogsDir returns the path to the first subdirectory under diagDir/logs/
+// that contains *.ndjson files. Directories named "events" are skipped.
 func FindLogsDir(diagDir string) (string, error) {
 	logsDir := filepath.Join(diagDir, "logs")
 	entries, err := os.ReadDir(logsDir)
@@ -22,11 +22,17 @@ func FindLogsDir(diagDir string) (string, error) {
 		return "", fmt.Errorf("opening logs/ in %s: %w", diagDir, err)
 	}
 	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "elastic-agent-") {
-			return filepath.Join(logsDir, e.Name()), nil
+		if !e.IsDir() || e.Name() == "events" {
+			continue
 		}
+		subdir := filepath.Join(logsDir, e.Name())
+		matches, err := filepath.Glob(filepath.Join(subdir, "*.ndjson"))
+		if err != nil || len(matches) == 0 {
+			continue
+		}
+		return subdir, nil
 	}
-	return "", fmt.Errorf("no elastic-agent-* subdirectory found in %s", logsDir)
+	return "", fmt.Errorf("no subdirectory with *.ndjson files found in %s", logsDir)
 }
 
 // LogRecord is a single parsed line from an elastic-agent ndjson log file.
