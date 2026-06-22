@@ -3,6 +3,9 @@
 build:
 	go build -o clue .
 
+install:
+	go install github.com/leehinman/clue
+
 lint:
 	golangci-lint run ./...
 
