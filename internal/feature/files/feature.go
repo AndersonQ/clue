@@ -111,12 +111,16 @@ func (f *Feature) Routes() []app.Route {
 }
 
 var indexTmpl = template.Must(template.New("files-index").Parse(
-	`<h2>Files</h2>
-{{range .}}
-<h3>{{.Label}}</h3>
-<ul>
-{{range .Entries}}<li><a href="/files/view?path={{.RelPath | urlquery}}">{{.Name}}</a></li>
-{{end}}</ul>
+	`<div class="section-controls">
+  <h2>Files</h2>
+  <button type="button" class="toggle-all">Expand all</button>
+</div>
+{{range .}}<details class="collapsible">
+  <summary>{{.Label}}<span class="count">({{len .Entries}})</span></summary>
+  <ul>
+  {{range .Entries}}<li><a href="/files/view?path={{.RelPath | urlquery}}">{{.Name}}</a></li>
+  {{end}}</ul>
+</details>
 {{end}}`))
 
 type viewData struct {

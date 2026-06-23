@@ -27,11 +27,11 @@ a:hover { text-decoration: underline; }
 details         { margin-top: 0.8em; }
 summary         { cursor: pointer; color: #444; }
 details ul      { margin-top: 0.4em; padding-left: 1.2em; }
-details.chart > summary       { font-size: 1.05em; font-weight: bold; color: #24292e; padding: 0.2em 0; }
-details.chart[open] > summary { margin-bottom: 0.5em; border-bottom: 1px solid #eaecef; }
-.chart-controls               { display: flex; align-items: center; gap: 1em; margin-top: 1em; }
-.chart-controls h2            { margin: 0; }
-.chart-controls button        { font-family: inherit; font-size: 0.9em; cursor: pointer; padding: 0.2em 0.8em; }
+details.collapsible > summary       { font-size: 1.05em; font-weight: bold; color: #24292e; padding: 0.2em 0; }
+details.collapsible[open] > summary { margin-bottom: 0.5em; border-bottom: 1px solid #eaecef; }
+.section-controls                   { display: flex; align-items: center; gap: 1em; margin-top: 1em; }
+.section-controls h2                { margin: 0; }
+.section-controls button            { font-family: inherit; font-size: 0.9em; cursor: pointer; padding: 0.2em 0.8em; }
 table           { border-collapse: collapse; }
 th { text-align: left; border-bottom: 2px solid #d1d5da; padding: 0.3em 1.5em 0.3em 0; color: #444; }
 td { border-bottom: 1px solid #eaecef; padding: 0.25em 1.5em 0.25em 0; }
@@ -41,6 +41,29 @@ pre { background: #f6f8fa; padding: 1em; border-radius: 4px; font-size: 0.85em; 
 <body>
 <nav>{{range .Nav.Items}}<a href="{{if eq .Prefix "/"}}/{{else}}{{.Prefix}}/{{end}}"{{if eq .Prefix $.Nav.Active}} class="active"{{end}}>{{.Label}}</a> {{end}}</nav>
 <main>{{.Content}}</main>
+<script>
+// Wires up any ".toggle-all" button to expand/collapse every
+// "details.collapsible" on the page, keeping the button label in sync.
+(function(){
+  var details = Array.from(document.querySelectorAll('details.collapsible'));
+  var buttons = Array.from(document.querySelectorAll('button.toggle-all'));
+  if (!details.length || !buttons.length) return;
+  function allOpen() { return details.every(function(d){ return d.open; }); }
+  function sync() {
+    var label = allOpen() ? 'Collapse all' : 'Expand all';
+    buttons.forEach(function(b){ b.textContent = label; });
+  }
+  buttons.forEach(function(b){
+    b.addEventListener('click', function() {
+      var open = !allOpen();
+      details.forEach(function(d){ d.open = open; });
+      sync();
+    });
+  });
+  details.forEach(function(d){ d.addEventListener('toggle', sync); });
+  sync();
+})();
+</script>
 </body>
 </html>`))
 
