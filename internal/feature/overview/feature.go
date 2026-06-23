@@ -138,10 +138,33 @@ var tmpl = template.Must(template.New("overview").Parse(
 {{range .Components}}<tr><td>{{.ID}}</td><td>{{.Message}}</td></tr>
 {{end}}</table>
 {{end}}
-{{range .Charts}}<h2>{{.Title}}</h2>
-<div>
-  <img src="{{.URL}}" width="900" height="400" alt="{{.Title}}" loading="lazy" />
+{{if .Charts}}
+<div class="chart-controls">
+  <h2>Charts</h2>
+  <button type="button" id="toggle-charts">Expand all</button>
 </div>
+{{range .Charts}}<details class="chart">
+  <summary>{{.Title}}</summary>
+  <div>
+    <img src="{{.URL}}" width="900" height="400" alt="{{.Title}}" loading="lazy" />
+  </div>
+</details>
+{{end}}
+<script>
+(function(){
+  var btn = document.getElementById('toggle-charts');
+  var charts = Array.from(document.querySelectorAll('details.chart'));
+  function allOpen() { return charts.every(function(d){ return d.open; }); }
+  function sync() { btn.textContent = allOpen() ? 'Collapse all' : 'Expand all'; }
+  btn.addEventListener('click', function() {
+    var open = !allOpen();
+    charts.forEach(function(d){ d.open = open; });
+    sync();
+  });
+  charts.forEach(function(d){ d.addEventListener('toggle', sync); });
+  sync();
+})();
+</script>
 {{end}}`))
 
 // chartDefs lists the metrics graphs shown on the overview page, in order.

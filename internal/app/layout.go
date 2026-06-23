@@ -27,6 +27,11 @@ a:hover { text-decoration: underline; }
 details         { margin-top: 0.8em; }
 summary         { cursor: pointer; color: #444; }
 details ul      { margin-top: 0.4em; padding-left: 1.2em; }
+details.chart > summary       { font-size: 1.05em; font-weight: bold; color: #24292e; padding: 0.2em 0; }
+details.chart[open] > summary { margin-bottom: 0.5em; border-bottom: 1px solid #eaecef; }
+.chart-controls               { display: flex; align-items: center; gap: 1em; margin-top: 1em; }
+.chart-controls h2            { margin: 0; }
+.chart-controls button        { font-family: inherit; font-size: 0.9em; cursor: pointer; padding: 0.2em 0.8em; }
 table           { border-collapse: collapse; }
 th { text-align: left; border-bottom: 2px solid #d1d5da; padding: 0.3em 1.5em 0.3em 0; color: #444; }
 td { border-bottom: 1px solid #eaecef; padding: 0.25em 1.5em 0.25em 0; }
