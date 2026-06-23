@@ -4,8 +4,10 @@ package overview
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +33,7 @@ type data struct {
 
 type chartEntry struct {
 	Title string
-	SVG   template.HTML
+	URL   string
 }
 
 type pageData struct {
@@ -117,6 +119,7 @@ func (f *Feature) Nav() app.NavItem {
 func (f *Feature) Routes() []app.Route {
 	return []app.Route{
 		{Pattern: "/", Handler: http.HandlerFunc(f.handleIndex)},
+		{Pattern: "/chart", Handler: http.HandlerFunc(f.handleChart)},
 	}
 }
 
@@ -135,8 +138,11 @@ var tmpl = template.Must(template.New("overview").Parse(
 {{range .Components}}<tr><td>{{.ID}}</td><td>{{.Message}}</td></tr>
 {{end}}</table>
 {{end}}
-{{range .Charts}}{{if .SVG}}<h2>{{.Title}}</h2><div>{{.SVG}}</div>
-{{end}}{{end}}`))
+{{range .Charts}}<h2>{{.Title}}</h2>
+<div>
+  <img src="{{.URL}}" width="900" height="400" alt="{{.Title}}" loading="lazy" />
+</div>
+{{end}}`))
 
 // chartDefs lists the metrics graphs shown on the overview page, in order.
 var chartDefs = []struct {
@@ -154,10 +160,10 @@ var chartDefs = []struct {
 	{"libbeat.pipeline.queue.filled.pct", []string{"monitoring", "metrics", "libbeat", "pipeline", "queue", "filled", "pct"}},
 }
 
-func (f *Feature) componentChart(segments []string, title string) template.HTML {
+func (f *Feature) componentChartBytes(segments []string, title string) []byte {
 	series := f.m.ComponentSeries(segments)
 	if len(series) == 0 {
-		return ""
+		return nil
 	}
 	var xLabels []string
 	for _, s := range series {
@@ -183,13 +189,13 @@ func (f *Feature) componentChart(segments []string, title string) template.HTML 
 		Height:       400,
 	})
 	if err := painter.LineChart(opt); err != nil {
-		return ""
+		return nil
 	}
 	b, err := painter.Bytes()
 	if err != nil {
-		return ""
+		return nil
 	}
-	return template.HTML(b)
+	return b
 }
 
 func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -200,9 +206,10 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 	pd := pageData{data: f.d}
 	for _, def := range chartDefs {
+		q := url.Values{"name": {def.title}}
 		pd.Charts = append(pd.Charts, chartEntry{
 			Title: def.title,
-			SVG:   f.componentChart(def.segments, def.title),
+			URL:   "/chart?" + q.Encode(),
 		})
 	}
 
@@ -212,4 +219,38 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.RenderPage(w, r, template.HTML(buf.String()))
+}
+
+func (f *Feature) handleChart(w http.ResponseWriter, r *http.Request) {
+	title := r.URL.Query().Get("name")
+	var segments []string
+	found := false
+	for _, def := range chartDefs {
+		if def.title == title {
+			segments = def.segments
+			found = true
+			break
+		}
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+
+	svgBytes := f.componentChartBytes(segments, title)
+	w.Header().Set("Content-Type", "image/svg+xml")
+	if len(svgBytes) == 0 {
+		placeholder := fmt.Sprintf(
+			`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="400" viewBox="0 0 900 400">
+  <rect width="900" height="400" fill="#f8f9fa" rx="4" />
+  <text x="450" y="35" font-family="monospace" font-size="16" font-weight="bold" fill="#24292e" text-anchor="middle">%s</text>
+  <text x="450" y="200" font-family="monospace" font-size="14" fill="#666" text-anchor="middle">No data available</text>
+</svg>`,
+			template.HTMLEscapeString(title),
+		)
+		_, _ = w.Write([]byte(placeholder))
+		return
+	}
+
+	_, _ = w.Write(svgBytes)
 }
