@@ -55,15 +55,17 @@ func (f *Feature) Routes() []app.Route {
 
 // --- template data types ---
 
-type idEntry struct {
-	ID    string
-	Count int
-	URL   string
+type componentEntry struct {
+	ID           string
+	Count        int
+	MetricCount  int
+	OtherPaths   []pathEntry
+	DatasetPaths []pathEntry
 }
 
 type indexData struct {
-	Entries []idEntry
-	Total   int
+	Components []componentEntry
+	Total      int
 }
 
 // pathEntry is the presentation-layer form of a leaf metric path, ready for templates.
@@ -94,33 +96,108 @@ type fieldPageData struct {
 // --- templates (inner HTML only; the shared layout provides the page shell) ---
 
 var indexTmpl = template.Must(template.New("metrics-index").Parse(
-	`<h1>Metrics Components</h1>
-<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Select a component to inspect its periodic "Non-zero metrics" snapshots. Total records indexed: <strong>{{.Total}}</strong>.</p>
+	`<h1>Diagnostic Metrics</h1>
+<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Browse and inspect periodic "Non-zero metrics" telemetry captured in the diagnostic bundle. Click on any component to see its metrics fields, and expand any metrics field to visualize its timeline chart or frequency table inline.</p>
 
-<table>
-  <thead>
-    <tr>
-      <th>Component Name</th>
-      <th>Captured Metric Snapshots</th>
-      <th style="text-align: right;">Action</th>
-    </tr>
-  </thead>
-  <tbody>
-    {{range .Entries}}
-    <tr>
-      <td>
-        <a href="{{.URL}}" style="font-family: var(--font-mono); font-weight: 600;">{{.ID}}</a>
-      </td>
-      <td>
-        <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{.Count}}</span>
-      </td>
-      <td style="text-align: right;">
-        <a href="{{.URL}}" class="btn btn-sm">Browse Metrics &rarr;</a>
-      </td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>`))
+<div class="section-controls" style="margin-bottom: 1.5rem;">
+  <h2>Components & Metrics</h2>
+  <button type="button" class="btn btn-sm toggle-all">Expand all</button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 0.75rem;">
+  {{range .Components}}
+  <details class="collapsible component-details" id="comp-{{.ID}}">
+    <summary>
+      <span style="display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-mono); font-weight: 600;">
+        📊 {{.ID}}
+      </span>
+      <span class="count" style="background-color: var(--accent-light); color: var(--accent); padding: 0.15rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 600;">
+        {{.MetricCount}} metric fields
+      </span>
+    </summary>
+    <div class="details-content" style="padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 1rem; background-color: #fafbfe;">
+      
+      {{if .OtherPaths}}
+      <div>
+        <h3 style="font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.05em; margin-bottom: 0.75rem;">Core Fields</h3>
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          {{range .OtherPaths}}
+          <details class="collapsible metric-details" data-url="{{.URL}}&amp;embed=true">
+            <summary style="font-family: var(--font-mono); font-size: 0.875rem; padding: 0.5rem 0.75rem; font-weight: 500;">
+              <span>⚡ {{.Display}}</span>
+              <span class="badge" style="font-size: 0.7rem; color: var(--text-muted); font-family: var(--font-sans); border: 1px solid var(--border); padding: 0.1rem 0.4rem; border-radius: var(--radius-sm);">Expand visualization</span>
+            </summary>
+            <div class="metric-content details-content" style="padding: 1.25rem; background-color: #ffffff; display: flex; justify-content: center;">
+              <!-- Loaded dynamically via JS fetch -->
+            </div>
+          </details>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+
+      {{if .DatasetPaths}}
+      <div>
+        <h3 style="font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.05em; margin-top: 0.5rem; margin-bottom: 0.75rem;">Dataset Fields (.monitoring.dataset)</h3>
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          {{range .DatasetPaths}}
+          <details class="collapsible metric-details" data-url="{{.URL}}&amp;embed=true">
+            <summary style="font-family: var(--font-mono); font-size: 0.875rem; padding: 0.5rem 0.75rem; font-weight: 500;">
+              <span>📊 {{.Display}}</span>
+              <span class="badge" style="font-size: 0.7rem; color: var(--text-muted); font-family: var(--font-sans); border: 1px solid var(--border); padding: 0.1rem 0.4rem; border-radius: var(--radius-sm);">Expand visualization</span>
+            </summary>
+            <div class="metric-content details-content" style="padding: 1.25rem; background-color: #ffffff; display: flex; justify-content: center;">
+              <!-- Loaded dynamically via JS fetch -->
+            </div>
+          </details>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+
+    </div>
+  </details>
+  {{end}}
+</div>
+
+<script>
+(function() {
+  var metricDetails = document.querySelectorAll('details.metric-details');
+  metricDetails.forEach(function(detail) {
+    detail.addEventListener('toggle', function() {
+      if (detail.open) {
+        var contentDiv = detail.querySelector('.metric-content');
+        if (contentDiv && contentDiv.dataset.loaded !== 'true') {
+          contentDiv.innerHTML = '<div style="display:flex; align-items:center; gap:0.5rem; color:var(--text-secondary); font-size:0.875rem; padding:0.5rem 0;"><span class="spinner" style="border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; width: 1.25rem; height: 1.25rem; animation: spin 1s linear infinite; display: inline-block;"></span> Loading metric visualization...</div>';
+          
+          var url = detail.dataset.url;
+          var fetchUrl = url.replace(/&amp;/g, '&');
+          fetch(fetchUrl)
+            .then(function(res) { 
+              if (!res.ok) throw new Error("HTTP error " + res.status);
+              return res.text(); 
+            })
+            .then(function(html) {
+              contentDiv.innerHTML = html;
+              contentDiv.dataset.loaded = 'true';
+            })
+            .catch(function(err) {
+              contentDiv.innerHTML = '<div style="color:#ef4444; font-size:0.875rem; padding:0.5rem 0;">❌ Failed to load visualization: ' + err + '</div>';
+            });
+        }
+      }
+    });
+  });
+})();
+</script>
+<style>
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.spinner {
+  vertical-align: middle;
+}
+</style>`))
 
 var componentTmpl = template.Must(template.New("metrics-component").Parse(
 	`<p><a href="/metrics/" class="back-link">&#8592; Back to Metrics Components</a></p>
@@ -159,14 +236,40 @@ var fieldTmpl = template.Must(template.New("metrics-field").Parse(
 	`<p><a href="{{.BackURL}}" class="back-link">&#8592; Back to Component Metrics</a></p>
 <h1>{{.Title}}</h1>
 
-{{if .SVG}}
 <div class="details-content" style="display: flex; justify-content: center; padding: 1.5rem; background-color: #fafbfe; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+  {{if .SVG}}
   <div style="width: 100%; max-width: 900px; background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;">
     {{.SVG}}
   </div>
+  {{else}}
+  <table style="margin: 0; box-shadow: none; border-radius: var(--radius);">
+    <thead>
+      <tr>
+        <th>Value</th>
+        <th style="width: 150px;">Occurrences Count</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Counts}}
+      <tr>
+        <td style="font-family: var(--font-mono); font-weight: 500; color: var(--text-primary);">{{.Value}}</td>
+        <td>
+          <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{.Count}}</span>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>`))
+
+var fieldEmbedTmpl = template.Must(template.New("metrics-field-embed").Parse(
+	`{{if .SVG}}
+<div style="width: 100%; max-width: 900px; background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;">
+  {{.SVG}}
 </div>
 {{else}}
-<table>
+<table style="margin: 0; box-shadow: none; border-radius: var(--radius); border: 1px solid var(--border); width: 100%;">
   <thead>
     <tr>
       <th>Value</th>
@@ -176,8 +279,8 @@ var fieldTmpl = template.Must(template.New("metrics-field").Parse(
   <tbody>
     {{range .Counts}}
     <tr>
-      <td style="font-family: var(--font-mono); font-weight: 500; color: var(--text-primary);">{{.Value}}</td>
-      <td>
+      <td style="font-family: var(--font-mono); font-weight: 500; color: var(--text-primary); border-bottom: 1px solid var(--border);">{{.Value}}</td>
+      <td style="border-bottom: 1px solid var(--border);">
         <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{.Count}}</span>
       </td>
     </tr>
@@ -193,15 +296,31 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	entries := make([]idEntry, len(f.s.ids))
+	components := make([]componentEntry, len(f.s.ids))
 	total := 0
 	for i, id := range f.s.ids {
 		count := len(f.s.byComponent[id])
-		q := url.Values{"id": {id}}
-		entries[i] = idEntry{ID: id, Count: count, URL: "/metrics/component?" + q.Encode()}
 		total += count
+
+		var otherPaths, datasetPaths []pathEntry
+		for _, lp := range f.s.leafPaths[id] {
+			pe := leafPathToEntry(id, lp)
+			if strings.HasPrefix(lp.Display, ".monitoring.dataset.") {
+				datasetPaths = append(datasetPaths, pe)
+			} else {
+				otherPaths = append(otherPaths, pe)
+			}
+		}
+
+		components[i] = componentEntry{
+			ID:           id,
+			Count:        count,
+			MetricCount:  len(otherPaths) + len(datasetPaths),
+			OtherPaths:   otherPaths,
+			DatasetPaths: datasetPaths,
+		}
 	}
-	app.Render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
+	app.Render(w, r, indexTmpl, indexData{Components: components, Total: total})
 }
 
 func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
@@ -255,11 +374,21 @@ func (f *Feature) handleField(w http.ResponseWriter, r *http.Request) {
 	title := "." + strings.Join(segments, ".")
 	backURL := "/metrics/component?" + url.Values{"id": {id}}.Encode()
 
+	embed := r.URL.Query().Get("embed") == "true"
+
 	floatVals, floatLabels, hasNonFloat := collectFieldFloats(recs, segments)
 	if !hasNonFloat && len(floatVals) > 0 {
-		renderFieldChart(w, r, title, backURL, floatVals, floatLabels)
+		if embed {
+			renderFieldChartEmbed(w, title, floatVals, floatLabels)
+		} else {
+			renderFieldChart(w, r, title, backURL, floatVals, floatLabels)
+		}
 	} else {
-		renderFieldCounts(w, r, title, backURL, recs, segments)
+		if embed {
+			renderFieldCountsEmbed(w, title, recs, segments)
+		} else {
+			renderFieldCounts(w, r, title, backURL, recs, segments)
+		}
 	}
 }
 
@@ -309,6 +438,31 @@ func renderFieldChart(w http.ResponseWriter, r *http.Request, title, backURL str
 	app.Render(w, r, fieldTmpl, fieldPageData{BackURL: backURL, Title: title, SVG: template.HTML(b)})
 }
 
+func renderFieldChartEmbed(w http.ResponseWriter, title string, vals []float64, labels []string) {
+	opt := charts.LineChartOption{
+		Title:      charts.TitleOption{Text: title},
+		XAxis:      charts.XAxisOption{Labels: labels},
+		YAxis:      make([]charts.YAxisOption, 1),
+		SeriesList: charts.NewSeriesListLine([][]float64{vals}),
+	}
+	painter := charts.NewPainter(charts.PainterOptions{
+		OutputFormat: charts.ChartOutputSVG,
+		Width:        900,
+		Height:       400,
+	})
+	if err := painter.LineChart(opt); err != nil {
+		http.Error(w, "chart render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	b, err := painter.Bytes()
+	if err != nil {
+		http.Error(w, "chart bytes: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = fieldEmbedTmpl.Execute(w, fieldPageData{Title: title, SVG: template.HTML(b)})
+}
+
 func renderFieldCounts(w http.ResponseWriter, r *http.Request, title, backURL string, recs []record, segments []string) {
 	counts := make(map[string]int)
 	for _, rec := range recs {
@@ -329,6 +483,29 @@ func renderFieldCounts(w http.ResponseWriter, r *http.Request, title, backURL st
 		return vc[i].Value < vc[j].Value
 	})
 	app.Render(w, r, fieldTmpl, fieldPageData{BackURL: backURL, Title: title, Counts: vc})
+}
+
+func renderFieldCountsEmbed(w http.ResponseWriter, title string, recs []record, segments []string) {
+	counts := make(map[string]int)
+	for _, rec := range recs {
+		v, ok := extractRaw(rec.Raw, segments)
+		if !ok {
+			continue
+		}
+		counts[rawToString(v)]++
+	}
+	vc := make([]valueCount, 0, len(counts))
+	for val, n := range counts {
+		vc = append(vc, valueCount{Value: val, Count: n})
+	}
+	sort.Slice(vc, func(i, j int) bool {
+		if vc[i].Count != vc[j].Count {
+			return vc[i].Count > vc[j].Count
+		}
+		return vc[i].Value < vc[j].Value
+	})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = fieldEmbedTmpl.Execute(w, fieldPageData{Title: title, Counts: vc})
 }
 
 // FloatSeries holds a component's extracted float64 time series.

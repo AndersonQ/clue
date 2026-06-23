@@ -62,14 +62,22 @@ body {
   background-color: var(--bg-nav);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
-  padding: 0 2rem;
   height: 3.5rem;
+}
+
+.app-header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 0 2rem;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .brand {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -87,6 +95,10 @@ body {
   display: flex;
   gap: 1.5rem;
   align-items: center;
+}
+
+.header-placeholder {
+  flex: 1;
 }
 
 .nav-item {
@@ -130,13 +142,6 @@ body {
   max-width: 1200px;
   margin: 0 auto;
   width: 100%;
-  transition: margin-right 0.3s ease-in-out;
-}
-
-.app-content-wrapper.scratchpad-open .app-main {
-  max-width: calc(100% - 380px);
-  margin-right: 380px;
-  margin-left: 0;
 }
 
 /* Global Elements & Typography */
@@ -446,203 +451,17 @@ details ul {
   word-break: break-all;
 }
 
-/* Scratchpad Drawer Sidebar */
-.scratchpad-drawer {
-  position: fixed;
-  top: 3.5rem;
-  right: 0;
-  bottom: 0;
-  width: 380px;
-  background-color: var(--bg-card);
-  border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  z-index: 90;
-  transform: translateX(100%);
-  transition: transform 0.3s ease-in-out;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-content-wrapper.scratchpad-open .scratchpad-drawer {
-  transform: translateX(0);
-}
-
-.scratchpad-header {
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background-color: #f8fafc;
-}
-
-.scratchpad-header h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.scratchpad-body {
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  flex: 1;
-  overflow-y: auto;
-}
-
-.scratchpad-section-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
-  margin-top: 0;
-  margin-bottom: 0.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.scratchpad-textarea {
-  width: 100%;
-  height: 15rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  resize: vertical;
-  color: var(--text-primary);
-  outline: none;
-  background-color: #fafcfe;
-  transition: all 0.15s ease;
-}
-
-.scratchpad-textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
-  background-color: #ffffff;
-}
-
-.scratchpad-pins-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.pin-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background-color: #f8fafc;
-  transition: all 0.15s ease;
-}
-
-.pin-item:hover {
-  border-color: var(--border-hover);
-  background-color: #f1f5f9;
-}
-
-.pin-link {
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  text-decoration: none;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.pin-link:hover {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.pin-delete {
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0.15rem;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
-}
-
-.pin-delete:hover {
-  color: #ef4444;
-  background-color: #fee2e2;
-}
-
-/* Floating toggle button for scratchpad */
-.scratchpad-floating-toggle {
-  position: fixed;
-  bottom: 2rem;
-  right: 2rem;
-  z-index: 80;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 50%;
-  background-color: var(--accent);
-  color: #ffffff;
-  border: none;
-  cursor: pointer;
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.5rem;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.scratchpad-floating-toggle:hover {
-  background-color: var(--accent-hover);
-  transform: scale(1.05);
-}
-
-.app-content-wrapper.scratchpad-open .scratchpad-floating-toggle {
-  transform: translateX(-380px) rotate(180deg);
-}
-
-@media (max-width: 768px) {
-  .app-content-wrapper.scratchpad-open .app-main {
-    max-width: 100%;
-    margin-right: 0;
-  }
-  .scratchpad-drawer {
-    width: 100%;
-  }
-  .app-content-wrapper.scratchpad-open .scratchpad-floating-toggle {
-    transform: none;
-  }
-}
 </style>
 </head>
 <body>
 <div class="app-container">
   <header class="app-header">
-    <a href="/" class="brand">🔍 Clue <span class="brand-clue">diagnostic</span></a>
-    <nav class="nav-links">
-      {{range .Nav.Items}}<a href="{{if eq .Prefix "/"}}/{{else}}{{.Prefix}}/{{end}}" class="nav-item{{if eq .Prefix $.Nav.Active}} active{{end}}">{{.Label}}</a>{{end}}
-    </nav>
-    <div class="header-actions">
-      <button id="nav-scratchpad-toggle" class="btn btn-sm btn-outline">
-        📝 Notes
-      </button>
+    <div class="app-header-inner">
+      <a href="/" class="brand">🔍 Clue <span class="brand-clue">diagnostic</span></a>
+      <nav class="nav-links">
+        {{range .Nav.Items}}<a href="{{if eq .Prefix "/"}}/{{else}}{{.Prefix}}/{{end}}" class="nav-item{{if eq .Prefix $.Nav.Active}} active{{end}}">{{.Label}}</a>{{end}}
+      </nav>
+      <div class="header-placeholder"></div>
     </div>
   </header>
   
@@ -650,33 +469,6 @@ details ul {
     <main class="app-main">
       {{.Content}}
     </main>
-    
-    <aside id="scratchpad-drawer" class="scratchpad-drawer">
-      <div class="scratchpad-header">
-        <h3>📝 Investigation Notes</h3>
-        <button id="scratchpad-close-btn" class="btn btn-xs" aria-label="Close notes">&times; Close</button>
-      </div>
-      <div class="scratchpad-body">
-        <div>
-          <div class="scratchpad-section-title">Hypotheses & Logs</div>
-          <textarea id="scratchpad-notes" class="scratchpad-textarea" placeholder="Jot down details, errors, patterns, or ideas here... Notes are auto-saved to your browser."></textarea>
-        </div>
-        
-        <div>
-          <div class="scratchpad-section-title">
-            <span>📌 Pinned Views</span>
-            <button id="pin-current-btn" class="btn btn-xs btn-outline">+ Pin Current</button>
-          </div>
-          <ul id="scratchpad-pins-list" class="scratchpad-pins-list">
-            <!-- Loaded dynamically -->
-          </ul>
-        </div>
-      </div>
-    </aside>
-    
-    <button id="scratchpad-floating-toggle" class="scratchpad-floating-toggle" title="Toggle Notes">
-      📝
-    </button>
   </div>
 </div>
 
@@ -702,180 +494,41 @@ details ul {
   sync();
 })();
 
-// Investigation Scratchpad (Notes & Pinned Views)
+// Make entire table rows clickable if they contain a link, while respecting standard actions
 (function(){
-  var wrapper = document.getElementById('app-content-wrapper');
-  var drawer = document.getElementById('scratchpad-drawer');
-  var notesTextarea = document.getElementById('scratchpad-notes');
-  var pinsList = document.getElementById('scratchpad-pins-list');
-  var pinCurrentBtn = document.getElementById('pin-current-btn');
+  document.addEventListener('mouseover', function(e) {
+    var row = e.target.closest('tr') || e.target.closest('li');
+    if (row && !row.dataset.idx && row.querySelector('a')) {
+      if (row.closest('.nav-links')) return;
+      row.style.cursor = 'pointer';
+    }
+  });
   
-  var toggleBtns = [
-    document.getElementById('nav-scratchpad-toggle'),
-    document.getElementById('scratchpad-floating-toggle'),
-    document.getElementById('scratchpad-close-btn')
-  ];
-
-  // Load Scratchpad open/close state
-  var isScratchpadOpen = localStorage.getItem('clue_scratchpad_open') === 'true';
-  setScratchpadState(isScratchpadOpen);
-
-  function setScratchpadState(open) {
-    if (open) {
-      wrapper.classList.add('scratchpad-open');
-    } else {
-      wrapper.classList.remove('scratchpad-open');
-    }
-    localStorage.setItem('clue_scratchpad_open', open);
-  }
-
-  toggleBtns.forEach(function(btn) {
-    if (btn) {
-      btn.addEventListener('click', function(e) {
-        e.preventDefault();
-        var open = !wrapper.classList.contains('scratchpad-open');
-        setScratchpadState(open);
-      });
-    }
-  });
-
-  // Notes Auto-save
-  notesTextarea.value = localStorage.getItem('clue_notes') || '';
-  notesTextarea.addEventListener('input', function() {
-    localStorage.setItem('clue_notes', notesTextarea.value);
-  });
-
-  // Pinned Views
-  function getPins() {
-    try {
-      return JSON.parse(localStorage.getItem('clue_pins')) || [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function savePins(pins) {
-    localStorage.setItem('clue_pins', JSON.stringify(pins));
-  }
-
-  function getSmartTitle() {
-    // Attempt to parse out a nice title for the current page
-    var h1 = document.querySelector('h1');
-    var h2 = document.querySelector('h2');
-    var path = window.location.pathname;
-    
-    if (path.startsWith('/files/view')) {
-      var urlParams = new URLSearchParams(window.location.search);
-      var filePath = urlParams.get('path') || '';
-      return '📄 File: ' + (filePath.split('/').pop() || filePath);
-    }
-    if (path.startsWith('/logs/component')) {
-      var urlParams = new URLSearchParams(window.location.search);
-      return '🪵 Logs: ' + (urlParams.get('id') || 'Component');
-    }
-    if (path.startsWith('/metrics/field')) {
-      var urlParams = new URLSearchParams(window.location.search);
-      var field = '';
-      try {
-        var segments = JSON.parse(urlParams.get('field'));
-        field = '.' + segments.join('.');
-      } catch(e) { field = urlParams.get('field') || ''; }
-      return '📈 Metric: ' + field;
-    }
-    if (path.startsWith('/metrics/component')) {
-      var urlParams = new URLSearchParams(window.location.search);
-      return '📊 Component: ' + (urlParams.get('id') || 'Component');
-    }
-    if (path.startsWith('/pprof/view')) {
-      var urlParams = new URLSearchParams(window.location.search);
-      return '⚡ pprof: ' + (urlParams.get('profile') || 'profile');
-    }
-    
-    // Look at page headings
-    if (h1 && h1.textContent.trim()) {
-      return h1.textContent.trim().split('—')[0].split('–')[0].trim();
-    }
-    if (h2 && h2.textContent.trim()) {
-      return h2.textContent.trim().split('—')[0].split('–')[0].trim();
-    }
-    
-    // Fallback to Nav Links or generic Overview
-    var activeNav = document.querySelector('.nav-item.active');
-    if (activeNav) return activeNav.textContent.trim();
-    
-    return 'Overview';
-  }
-
-  function renderPins() {
-    var pins = getPins();
-    pinsList.innerHTML = '';
-    
-    if (pins.length === 0) {
-      pinsList.innerHTML = '<li style="color:var(--text-muted); font-size:0.85rem; text-align:center; padding:1rem 0;">No pinned views yet. Navigate to any view and click Pin Current to save it here.</li>';
+  document.addEventListener('click', function(e) {
+    var target = e.target;
+    if (target.closest('a') || target.closest('button') || target.closest('details') || target.closest('summary') || target.closest('input') || target.closest('select') || target.closest('textarea')) {
       return;
     }
     
-    pins.forEach(function(pin, idx) {
-      var li = document.createElement('li');
-      li.className = 'pin-item';
-      
-      var a = document.createElement('a');
-      a.className = 'pin-link';
-      a.href = pin.url;
-      a.textContent = pin.title;
-      a.title = pin.title;
-      
-      var delBtn = document.createElement('button');
-      delBtn.className = 'pin-delete';
-      delBtn.innerHTML = '&times;';
-      delBtn.title = 'Remove pin';
-      delBtn.addEventListener('click', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        removePin(idx);
-      });
-      
-      li.appendChild(a);
-      li.appendChild(delBtn);
-      pinsList.appendChild(li);
-    });
-  }
-
-  function addPin() {
-    var title = getSmartTitle();
-    var url = window.location.pathname + window.location.search;
+    var row = target.closest('tr');
+    if (row) {
+      if (row.dataset.idx) return;
+      var link = row.querySelector('a');
+      if (link) {
+        link.click();
+        return;
+      }
+    }
     
-    // Prompt to customize title (prefilled with smart title)
-    var userTitle = prompt('Pin this view with title:', title);
-    if (userTitle === null) return; // User canceled
-    title = userTitle.trim() || title;
-
-    var pins = getPins();
-    // Avoid exact duplicate URLs
-    pins = pins.filter(function(p) { return p.url !== url; });
-    pins.unshift({ title: title, url: url, timestamp: new Date().toISOString() });
-    savePins(pins);
-    renderPins();
-    
-    // Open scratchpad automatically so they see the pin was added
-    setScratchpadState(true);
-  }
-
-  function removePin(idx) {
-    var pins = getPins();
-    pins.splice(idx, 1);
-    savePins(pins);
-    renderPins();
-  }
-
-  if (pinCurrentBtn) {
-    pinCurrentBtn.addEventListener('click', function(e) {
-      e.preventDefault();
-      addPin();
-    });
-  }
-
-  renderPins();
+    var li = target.closest('li');
+    if (li) {
+      if (li.closest('.nav-links')) return;
+      var link = li.querySelector('a');
+      if (link) {
+        link.click();
+      }
+    }
+  });
 })();
 </script>
 </body>

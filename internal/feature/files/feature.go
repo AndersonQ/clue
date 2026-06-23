@@ -112,7 +112,7 @@ func (f *Feature) Routes() []app.Route {
 
 var indexTmpl = template.Must(template.New("files-index").Parse(
 	`<h1>Diagnostic Files</h1>
-<p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Explore configuration files, state files, and system descriptors included in the customer's diagnostic bundle.</p>
+<p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Explore configuration files, state files, and system descriptors included in the customer's diagnostic bundle. Click on any file row to instantly view its contents on the side panel overlay.</p>
 
 <div class="section-controls" style="margin-bottom: 1rem;">
   <h2>File Sections</h2>
@@ -121,7 +121,7 @@ var indexTmpl = template.Must(template.New("files-index").Parse(
 
 <div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
   {{range .}}
-  <details class="collapsible" open>
+  <details class="collapsible">
     <summary>
       <span>📂 {{.Label}}</span>
       <span class="count" style="margin-left: 0.5rem; background-color: var(--accent-light); color: var(--accent); padding: 0.15rem 0.4rem; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 600;">{{len .Entries}} files</span>
@@ -129,10 +129,10 @@ var indexTmpl = template.Must(template.New("files-index").Parse(
     <div class="details-content" style="padding: 1rem 1.25rem;">
       <ul style="list-style-type: none; padding-left: 0; display: flex; flex-direction: column; gap: 0.5rem; margin: 0;">
         {{range .Entries}}
-        <li style="margin: 0; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+        <li class="file-row-item" data-path="{{.RelPath}}" style="margin: 0; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; cursor: pointer; transition: background-color 0.15s ease;">
           <div style="display: flex; align-items: center; gap: 0.5rem;">
             <span style="color: var(--text-muted); font-size: 0.9rem;">📄</span>
-            <a href="/files/view?path={{.RelPath | urlquery}}" style="font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600;">{{.Name}}</a>
+            <a href="/files/view?path={{.RelPath | urlquery}}" class="file-action-link" style="font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600;">{{.Name}}</a>
           </div>
           <span style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono);">{{.RelPath}}</span>
         </li>
@@ -141,7 +141,126 @@ var indexTmpl = template.Must(template.New("files-index").Parse(
     </div>
   </details>
   {{end}}
-</div>`))
+</div>
+
+<!-- File Contents Side Sheet -->
+<div id="file-det" class="det-panel" style="display: none; position: fixed; top: 3.5rem; right: 0; bottom: 0; width: 640px; background-color: var(--bg-card); border-left: 2px solid var(--border); box-shadow: var(--shadow-lg); z-index: 150; flex-direction: column; overflow: hidden; transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); transform: translateX(100%);">
+  <div style="padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); background-color: #f8fafc; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+    <h3 style="margin: 0; font-size: 1rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px;" id="file-det-title">📄 File Contents</h3>
+    <div style="display: flex; gap: 0.5rem; flex-shrink: 0;">
+      <button id="file-det-copy" class="btn btn-xs btn-outline">📋 Copy</button>
+      <button id="file-det-close" class="btn btn-xs" style="font-weight: bold;">&times; Close</button>
+    </div>
+  </div>
+  <div style="padding: 1.25rem; flex: 1; overflow-y: auto; background-color: #0f172a;">
+    <pre id="file-det-pre" style="margin: 0; height: 100%; border: none; box-shadow: none; padding: 0; background-color: transparent; font-size: 0.8rem; color: #f1f5f9;"></pre>
+  </div>
+</div>
+
+<style>
+.det-panel.open {
+  display: flex !important;
+  transform: translateX(0) !important;
+}
+.file-row-item:hover {
+  background-color: var(--accent-light);
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.spinner {
+  vertical-align: middle;
+}
+</style>
+
+<script>
+(function() {
+  var det = document.getElementById('file-det');
+  var pre = document.getElementById('file-det-pre');
+  var titleEl = document.getElementById('file-det-title');
+  var activeRow = null;
+  var lastFileContent = "";
+
+  document.querySelectorAll('.file-row-item').forEach(function(row) {
+    row.addEventListener('click', function(e) {
+      // Prevent browser default nav on direct row selection clicks
+      e.preventDefault();
+      openFileDetails(row);
+    });
+  });
+
+  function openFileDetails(row) {
+    if (activeRow) {
+      activeRow.style.backgroundColor = '';
+    }
+    activeRow = row;
+    activeRow.style.backgroundColor = 'var(--accent-light)';
+    
+    var fileName = row.querySelector('.file-action-link').textContent;
+    titleEl.textContent = '📄 ' + fileName;
+    
+    pre.innerHTML = '<div style="display:flex; align-items:center; gap:0.5rem; color:#94a3b8; font-size:0.875rem; padding:0.5rem 0;"><span class="spinner" style="border: 2px solid #334155; border-top-color: var(--accent); border-radius: 50%; width: 1.25rem; height: 1.25rem; animation: spin 1s linear infinite; display: inline-block;"></span> Loading file content...</div>';
+    det.classList.add('open');
+    
+    var path = row.dataset.path;
+    fetch('/files/view?path=' + encodeURIComponent(path) + '&embed=true')
+      .then(function(res) { 
+        if (!res.ok) throw new Error("HTTP error " + res.status);
+        return res.text(); 
+      })
+      .then(function(txt) {
+        lastFileContent = txt;
+        pre.textContent = txt;
+      })
+      .catch(function(err) {
+        pre.textContent = 'Error loading file: ' + err;
+        lastFileContent = "";
+      });
+  }
+
+  function closeFileDetails() {
+    if (activeRow) {
+      activeRow.style.backgroundColor = '';
+      activeRow = null;
+    }
+    det.classList.remove('open');
+  }
+
+  document.getElementById('file-det-close').addEventListener('click', function(e) {
+    e.preventDefault();
+    closeFileDetails();
+  });
+
+  window.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      closeFileDetails();
+    }
+  });
+
+  document.getElementById('file-det-copy').addEventListener('click', function(e) {
+    e.preventDefault();
+    if (!lastFileContent) return;
+    
+    var copyBtn = e.target;
+    var originalText = copyBtn.textContent;
+    
+    navigator.clipboard.writeText(lastFileContent)
+      .then(function() {
+        copyBtn.textContent = '✅ Copied!';
+        copyBtn.style.borderColor = '#10b981';
+        copyBtn.style.color = '#10b981';
+        setTimeout(function() {
+          copyBtn.textContent = originalText;
+          copyBtn.style.borderColor = '';
+          copyBtn.style.color = '';
+        }, 2000);
+      })
+      .catch(function(err) {
+        alert('Failed to copy content: ' + err);
+      });
+  });
+})();
+</script>`))
 
 type viewData struct {
 	Name    string
@@ -223,6 +342,23 @@ func (f *Feature) handleView(w http.ResponseWriter, r *http.Request) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		http.Error(w, "reading file: "+err.Error(), http.StatusNotFound)
+		return
+	}
+
+	embed := r.URL.Query().Get("embed") == "true"
+	if embed {
+		content := string(data)
+		if len(data) > maxFileSize {
+			content = string(data[:maxFileSize]) + "\n... (truncated)"
+		} else if strings.HasSuffix(rel, ".json") {
+			var v any
+			if jsonErr := json.Unmarshal(data, &v); jsonErr == nil {
+				b, _ := json.MarshalIndent(v, "", "  ")
+				content = string(b)
+			}
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(content))
 		return
 	}
 

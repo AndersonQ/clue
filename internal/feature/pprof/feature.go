@@ -194,32 +194,52 @@ func (f *Feature) Routes() []app.Route {
 
 var indexTmpl = template.Must(template.New("pprof-index").Parse(
 	`<h1>Performance Profiles (pprof)</h1>
-<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Select a profile source to view runtime performance details (CPU, memory allocation, active goroutines, and locks).</p>
+<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Select a profile source to view runtime performance details (CPU, memory allocation, active goroutines, and locks). Click on any component to expand its available profile sessions.</p>
 
-<table>
-  <thead>
-    <tr>
-      <th>Profile Source</th>
-      <th>Available Profiles Count</th>
-      <th style="text-align: right;">Action</th>
-    </tr>
-  </thead>
-  <tbody>
-    {{range .}}
-    <tr>
-      <td>
-        <a href="/pprof/source?id={{.ID}}" style="font-family: var(--font-mono); font-weight: 600;">{{.Label}}</a>
-      </td>
-      <td>
-        <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{len .Profiles}}</span>
-      </td>
-      <td style="text-align: right;">
-        <a href="/pprof/source?id={{.ID}}" class="btn btn-sm">Inspect Profiles &rarr;</a>
-      </td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>`))
+<div class="section-controls" style="margin-bottom: 1.5rem;">
+  <h2>Profile Sources</h2>
+  <button type="button" class="btn btn-sm toggle-all">Expand all</button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 0.75rem;">
+  {{range .}}
+  {{$srcID := .ID}}
+  <details class="collapsible profile-details" id="source-{{.ID}}">
+    <summary>
+      <span style="display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-mono); font-weight: 600;">
+        ⚡ {{.Label}}
+      </span>
+      <span class="count" style="background-color: var(--accent-light); color: var(--accent); padding: 0.15rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 600;">
+        {{len .Profiles}} profiles available
+      </span>
+    </summary>
+    <div class="details-content" style="padding: 1rem 1.25rem; background-color: #fafbfe;">
+      <table style="margin: 0; box-shadow: none; border-radius: var(--radius); border: 1px solid var(--border); width: 100%;">
+        <thead>
+          <tr>
+            <th>Profile Type</th>
+            <th style="text-align: right;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Profiles}}
+          <tr>
+            <td>
+              <a href="/pprof/view?id={{$srcID}}&amp;profile={{.}}" style="font-family: var(--font-mono); font-weight: 600; display: inline-flex; align-items: center; gap: 0.5rem;">
+                <span>⏱️</span> {{.}}
+              </a>
+            </td>
+            <td style="text-align: right;">
+              <a href="/pprof/view?id={{$srcID}}&amp;profile={{.}}" class="btn btn-xs">Launch Viewer &rarr;</a>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {{end}}
+</div>`))
 
 var sourceTmpl = template.Must(template.New("pprof-source").Parse(
 	`<p><a href="/pprof/" class="back-link">&#8592; Back to Performance Profiles</a></p>
