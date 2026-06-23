@@ -94,34 +94,97 @@ type fieldPageData struct {
 // --- templates (inner HTML only; the shared layout provides the page shell) ---
 
 var indexTmpl = template.Must(template.New("metrics-index").Parse(
-	`<h1>Components &mdash; {{.Total}} total records</h1>
-<ul>
-{{range .Entries}}<li><a href="{{.URL}}">{{.ID}}</a><span class="count">({{.Count}})</span></li>
-{{end}}</ul>`))
+	`<h1>Metrics Components</h1>
+<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Select a component to inspect its periodic "Non-zero metrics" snapshots. Total records indexed: <strong>{{.Total}}</strong>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Component Name</th>
+      <th>Captured Metric Snapshots</th>
+      <th style="text-align: right;">Action</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Entries}}
+    <tr>
+      <td>
+        <a href="{{.URL}}" style="font-family: var(--font-mono); font-weight: 600;">{{.ID}}</a>
+      </td>
+      <td>
+        <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{.Count}}</span>
+      </td>
+      <td style="text-align: right;">
+        <a href="{{.URL}}" class="btn btn-sm">Browse Metrics &rarr;</a>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>`))
 
 var componentTmpl = template.Must(template.New("metrics-component").Parse(
-	`<p><a href="/metrics/">&#8592; back</a></p>
-<h1>{{.ID}} &mdash; {{.Count}} records</h1>
-<ul>
-{{range .OtherPaths}}<li><a href="{{.URL}}">{{.Display}}</a></li>
-{{end}}</ul>
+	`<p><a href="/metrics/" class="back-link">&#8592; Back to Metrics Components</a></p>
+<h1>📊 Metrics: {{.ID}}</h1>
+<p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Showing available telemetry metrics from <strong>{{.Count}}</strong> captured snapshots.</p>
+
+<div class="card" style="margin-bottom: 2rem;">
+  <h3 style="margin-bottom: 1rem;">Core Metrics Fields</h3>
+  <ul style="padding-left: 0; list-style-type: none; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">
+    {{range .OtherPaths}}
+    <li style="margin: 0; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center;">
+      <span style="color: var(--text-muted); font-size: 0.8rem; margin-right: 0.5rem;">⚡</span>
+      <a href="{{.URL}}" style="font-family: var(--font-mono); font-size: 0.875rem;">{{.Display}}</a>
+    </li>
+    {{end}}
+  </ul>
+</div>
+
 {{if .DatasetPaths}}
-<details>
-<summary>.monitoring.dataset ({{len .DatasetPaths}} fields)</summary>
-<ul>
-{{range .DatasetPaths}}<li><a href="{{.URL}}">{{.Display}}</a></li>
-{{end}}</ul>
+<details class="collapsible" open>
+  <summary>.monitoring.dataset ({{len .DatasetPaths}} fields)</summary>
+  <div class="details-content" style="padding: 1rem 1.25rem;">
+    <ul style="padding-left: 0; list-style-type: none; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">
+      {{range .DatasetPaths}}
+      <li style="margin: 0; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center;">
+        <span style="color: var(--text-muted); font-size: 0.8rem; margin-right: 0.5rem;">📊</span>
+        <a href="{{.URL}}" style="font-family: var(--font-mono); font-size: 0.875rem;">{{.Display}}</a>
+      </li>
+      {{end}}
+    </ul>
+  </div>
 </details>
 {{end}}`))
 
 var fieldTmpl = template.Must(template.New("metrics-field").Parse(
-	`<p><a href="{{.BackURL}}">&#8592; back</a></p>
-{{if .SVG}}<div>{{.SVG}}</div>
-{{else}}<h1>{{.Title}}</h1>
+	`<p><a href="{{.BackURL}}" class="back-link">&#8592; Back to Component Metrics</a></p>
+<h1>{{.Title}}</h1>
+
+{{if .SVG}}
+<div class="details-content" style="display: flex; justify-content: center; padding: 1.5rem; background-color: #fafbfe; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+  <div style="width: 100%; max-width: 900px; background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;">
+    {{.SVG}}
+  </div>
+</div>
+{{else}}
 <table>
-<tr><th>value</th><th>count</th></tr>
-{{range .Counts}}<tr><td>{{.Value}}</td><td>{{.Count}}</td></tr>
-{{end}}</table>{{end}}`))
+  <thead>
+    <tr>
+      <th>Value</th>
+      <th style="width: 150px;">Occurrences Count</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Counts}}
+    <tr>
+      <td style="font-family: var(--font-mono); font-weight: 500; color: var(--text-primary);">{{.Value}}</td>
+      <td>
+        <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{.Count}}</span>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}`))
 
 // --- handlers ---
 

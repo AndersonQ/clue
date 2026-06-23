@@ -124,32 +124,56 @@ func (f *Feature) Routes() []app.Route {
 }
 
 var tmpl = template.Must(template.New("overview").Parse(
-	`<h2>Overview</h2>
-<table>
-<tr><th>Field</th><th>Value</th></tr>
-<tr><td>Version</td><td>{{.Version}}</td></tr>
-<tr><td>OS</td><td>{{.OS}}</td></tr>
-<tr><td>Architecture</td><td>{{.Arch}}</td></tr>
-</table>
+	`<h1>Overview</h1>
+<div class="info-grid">
+  <div class="card">
+    <h3>Agent Version</h3>
+    <div class="value">{{if .Version}}{{.Version}}{{else}}<span style="color:var(--text-muted);font-weight:normal;font-size:1rem;">Not available</span>{{end}}</div>
+  </div>
+  <div class="card">
+    <h3>Operating System</h3>
+    <div class="value">{{if .OS}}{{.OS}}{{else}}<span style="color:var(--text-muted);font-weight:normal;font-size:1rem;">Not available</span>{{end}}</div>
+  </div>
+  <div class="card">
+    <h3>Architecture</h3>
+    <div class="value">{{if .Arch}}{{.Arch}}{{else}}<span style="color:var(--text-muted);font-weight:normal;font-size:1rem;">Not available</span>{{end}}</div>
+  </div>
+</div>
+
 {{if .Components}}
-<h2>Component State</h2>
+<h2>Component States</h2>
 <table>
-<tr><th>Component</th><th>Message</th></tr>
-{{range .Components}}<tr><td>{{.ID}}</td><td>{{.Message}}</td></tr>
-{{end}}</table>
+  <thead>
+    <tr><th>Component ID</th><th>Status Message</th></tr>
+  </thead>
+  <tbody>
+    {{range .Components}}
+    <tr>
+      <td style="font-family: var(--font-mono); font-weight: 600; color: var(--text-primary);">{{.ID}}</td>
+      <td>{{.Message}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
 {{end}}
+
 {{if .Charts}}
 <div class="section-controls">
-  <h2>Charts</h2>
-  <button type="button" class="toggle-all">Expand all</button>
+  <h2>Diagnostic Metrics</h2>
+  <button type="button" class="btn btn-sm toggle-all">Expand all</button>
 </div>
-{{range .Charts}}<details class="collapsible">
-  <summary>{{.Title}}</summary>
-  <div>
-    <img src="{{.URL}}" width="900" height="400" alt="{{.Title}}" loading="lazy" />
-  </div>
-</details>
-{{end}}
+<div style="margin-top: 1rem;">
+  {{range .Charts}}
+  <details class="collapsible">
+    <summary>{{.Title}}</summary>
+    <div class="details-content" style="display: flex; justify-content: center; padding: 1.5rem; background-color: #fafbfe;">
+      <div style="width: 100%; max-width: 900px; background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;">
+        <img src="{{.URL}}" width="900" height="400" alt="{{.Title}}" style="display: block; max-width: 100%; height: auto;" loading="lazy" />
+      </div>
+    </div>
+  </details>
+  {{end}}
+</div>
 {{end}}`))
 
 // chartDefs lists the metrics graphs shown on the overview page, in order.

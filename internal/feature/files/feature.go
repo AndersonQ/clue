@@ -111,17 +111,37 @@ func (f *Feature) Routes() []app.Route {
 }
 
 var indexTmpl = template.Must(template.New("files-index").Parse(
-	`<div class="section-controls">
-  <h2>Files</h2>
-  <button type="button" class="toggle-all">Expand all</button>
+	`<h1>Diagnostic Files</h1>
+<p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Explore configuration files, state files, and system descriptors included in the customer's diagnostic bundle.</p>
+
+<div class="section-controls" style="margin-bottom: 1rem;">
+  <h2>File Sections</h2>
+  <button type="button" class="btn btn-sm toggle-all">Expand all</button>
 </div>
-{{range .}}<details class="collapsible">
-  <summary>{{.Label}}<span class="count">({{len .Entries}})</span></summary>
-  <ul>
-  {{range .Entries}}<li><a href="/files/view?path={{.RelPath | urlquery}}">{{.Name}}</a></li>
-  {{end}}</ul>
-</details>
-{{end}}`))
+
+<div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
+  {{range .}}
+  <details class="collapsible" open>
+    <summary>
+      <span>📂 {{.Label}}</span>
+      <span class="count" style="margin-left: 0.5rem; background-color: var(--accent-light); color: var(--accent); padding: 0.15rem 0.4rem; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 600;">{{len .Entries}} files</span>
+    </summary>
+    <div class="details-content" style="padding: 1rem 1.25rem;">
+      <ul style="list-style-type: none; padding-left: 0; display: flex; flex-direction: column; gap: 0.5rem; margin: 0;">
+        {{range .Entries}}
+        <li style="margin: 0; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="color: var(--text-muted); font-size: 0.9rem;">📄</span>
+            <a href="/files/view?path={{.RelPath | urlquery}}" style="font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600;">{{.Name}}</a>
+          </div>
+          <span style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono);">{{.RelPath}}</span>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+  </details>
+  {{end}}
+</div>`))
 
 type viewData struct {
 	Name    string
@@ -129,9 +149,52 @@ type viewData struct {
 }
 
 var viewTmpl = template.Must(template.New("files-view").Parse(
-	`<p><a href="/files/">&#8592; back</a></p>
-<h2>{{.Name}}</h2>
-<pre>{{.Content}}</pre>`))
+	`<p><a href="/files/" class="back-link">&#8592; Back to Diagnostic Files</a></p>
+
+<div class="card" style="margin-bottom: 1.5rem; padding: 1.25rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
+  <div style="display: flex; align-items: center; gap: 0.75rem;">
+    <span style="font-size: 1.75rem;">📄</span>
+    <div>
+      <h1 style="margin: 0; font-size: 1.2rem; font-family: var(--font-mono); word-break: break-all;">{{.Name}}</h1>
+      <p style="margin: 0; font-size: 0.8rem; color: var(--text-secondary);">Diagnostic Bundle File</p>
+    </div>
+  </div>
+  <button id="copy-file-btn" class="btn btn-sm btn-outline">📋 Copy File Content</button>
+</div>
+
+<div style="position: relative;">
+  <pre id="file-content-pre" style="margin: 0; max-height: 80vh; overflow-y: auto;"><code>{{.Content}}</code></pre>
+</div>
+
+<script>
+(function() {
+  var copyBtn = document.getElementById('copy-file-btn');
+  var pre = document.getElementById('file-content-pre');
+  
+  if (copyBtn && pre) {
+    copyBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      var codeText = pre.textContent;
+      var originalText = copyBtn.textContent;
+      
+      navigator.clipboard.writeText(codeText)
+        .then(function() {
+          copyBtn.textContent = '✅ Copied!';
+          copyBtn.style.borderColor = '#10b981';
+          copyBtn.style.color = '#10b981';
+          setTimeout(function() {
+            copyBtn.textContent = originalText;
+            copyBtn.style.borderColor = '';
+            copyBtn.style.color = '';
+          }, 2000);
+        })
+        .catch(function(err) {
+          alert('Failed to copy file content: ' + err);
+        });
+    });
+  }
+})();
+</script>`))
 
 func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/files/" {

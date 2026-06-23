@@ -193,25 +193,53 @@ func (f *Feature) Routes() []app.Route {
 // --- templates (inner HTML only; the shared layout provides the page shell) ---
 
 var indexTmpl = template.Must(template.New("pprof-index").Parse(
-	`<h2>Profiles</h2>
+	`<h1>Performance Profiles (pprof)</h1>
+<p style="color:var(--text-secondary); margin-bottom: 1.5rem;">Select a profile source to view runtime performance details (CPU, memory allocation, active goroutines, and locks).</p>
+
 <table>
-<tr><th>Source</th><th>Profiles</th></tr>
-{{range .}}
-<tr>
-  <td><a href="/pprof/source?id={{.ID}}">{{.Label}}</a></td>
-  <td>{{len .Profiles}}</td>
-</tr>
-{{end}}
+  <thead>
+    <tr>
+      <th>Profile Source</th>
+      <th>Available Profiles Count</th>
+      <th style="text-align: right;">Action</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .}}
+    <tr>
+      <td>
+        <a href="/pprof/source?id={{.ID}}" style="font-family: var(--font-mono); font-weight: 600;">{{.Label}}</a>
+      </td>
+      <td>
+        <span class="badge" style="background-color: var(--accent-light); color: var(--accent); padding: 0.2rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.8rem; font-weight: 600; font-family: var(--font-mono);">{{len .Profiles}}</span>
+      </td>
+      <td style="text-align: right;">
+        <a href="/pprof/source?id={{.ID}}" class="btn btn-sm">Inspect Profiles &rarr;</a>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
 </table>`))
 
 var sourceTmpl = template.Must(template.New("pprof-source").Parse(
-	`<p><a href="/pprof/">&#8592; all sources</a></p>
-<h2>{{.Label}}</h2>
-<ul>
-{{range .Profiles}}
-<li><a href="/pprof/view?id={{$.ID}}&amp;profile={{.}}">{{.}}</a></li>
-{{end}}
-</ul>`))
+	`<p><a href="/pprof/" class="back-link">&#8592; Back to Performance Profiles</a></p>
+<h1>⚡ Profiles: {{.Label}}</h1>
+<p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Clicking a profile launches an interactive, localized Google pprof driver web session.</p>
+
+<div class="card" style="margin-bottom: 2rem;">
+  <h3 style="margin-bottom: 1rem;">Available Profile Types</h3>
+  <ul style="padding-left: 0; list-style-type: none; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">
+    {{range .Profiles}}
+    <li style="margin: 0; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;">
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span style="color: var(--text-muted); font-size: 0.9rem;">⚡</span>
+        <a href="/pprof/view?id={{$.ID}}&amp;profile={{.}}" style="font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600;">{{.}}</a>
+      </div>
+      <a href="/pprof/view?id={{$.ID}}&amp;profile={{.}}" class="btn btn-xs">Launch Viewer &rarr;</a>
+    </li>
+    {{end}}
+  </ul>
+</div>`))
 
 // --- handlers ---
 
