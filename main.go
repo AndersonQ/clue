@@ -58,7 +58,7 @@ func run() error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("listening on %s", srv.Addr)
+	log.Printf("listening on http://localhost:%d", *port)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
