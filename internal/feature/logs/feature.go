@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strconv"
 
@@ -14,7 +15,9 @@ import (
 
 // Feature implements app.Feature for log entries from elastic-agent logs.
 type Feature struct {
-	s *store
+	s            *store
+	dir          string
+	defaultIndex string
 }
 
 // New returns an unloaded logs Feature.
@@ -33,6 +36,8 @@ func (f *Feature) Load(dir string) error {
 		return err
 	}
 	f.s = s
+	f.dir = dir
+	f.defaultIndex = sanitizeIndexName(filepath.Base(filepath.Clean(dir)))
 	return nil
 }
 
@@ -47,6 +52,7 @@ func (f *Feature) Routes() []app.Route {
 		{Pattern: "/logs/", Handler: http.HandlerFunc(f.handleIndex)},
 		{Pattern: "/logs/component", Handler: http.HandlerFunc(f.handleComponent)},
 		{Pattern: "/logs/raw", Handler: http.HandlerFunc(f.handleRaw)},
+		{Pattern: "/logs/upload", Handler: http.HandlerFunc(f.handleUpload)},
 	}
 }
 
@@ -59,8 +65,9 @@ type idEntry struct {
 }
 
 type indexData struct {
-	Entries []idEntry
-	Total   int
+	Entries      []idEntry
+	Total        int
+	DefaultIndex string
 }
 
 type componentPageData struct {
@@ -77,7 +84,10 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
 
 <div class="section-controls" style="margin-bottom: 1.5rem;">
   <h2>Components</h2>
-  <button type="button" class="btn btn-sm toggle-all">Expand all</button>
+  <div style="display: flex; gap: 0.5rem;">
+    <button type="button" class="btn btn-sm toggle-all">Expand all</button>
+    <button type="button" id="logs-upload-open" class="btn btn-sm btn-primary">Upload to Elasticsearch</button>
+  </div>
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 0.75rem;">
@@ -96,6 +106,53 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
     </div>
   </details>
   {{end}}
+</div>
+
+<!-- Upload Side Sheet -->
+<div id="logs-upload-panel" class="upload-panel" data-default-index="{{.DefaultIndex}}" style="display: none; position: fixed; top: 3.5rem; right: 0; bottom: 0; width: 460px; background-color: var(--bg-card); border-left: 2px solid var(--border); box-shadow: var(--shadow-lg); z-index: 160; flex-direction: column; overflow: hidden; transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); transform: translateX(100%);">
+  <div style="padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); background-color: #f8fafc; display: flex; justify-content: space-between; align-items: center;">
+    <h3 style="margin: 0; font-size: 1rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.4rem;">Upload Logs</h3>
+    <button id="logs-upload-close" class="btn btn-xs" style="font-weight: bold;">&times; Close</button>
+  </div>
+  <div style="padding: 1rem 1.25rem; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 1rem;">
+    <p style="margin: 0; font-size: 0.85rem;">Provide Elasticsearch details. If an API key is set, it is preferred over username/password.</p>
+    <p style="margin: 0; font-size: 0.78rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.7rem; background-color: #f8fafc;">
+      Data view creation uses Kibana and may try the same host, <code>:5601</code>, and Elastic Cloud <code>.kb.</code> host variants automatically.
+    </p>
+    <form id="logs-upload-form" style="display: flex; flex-direction: column; gap: 0.85rem;">
+      <label style="display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);">
+        Elasticsearch Host
+        <input id="logs-upload-host" class="btn" type="text" placeholder="https://localhost:9200" style="text-align: left; text-transform: none; cursor: text; box-shadow: none;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);">
+        Username
+        <input id="logs-upload-username" class="btn" type="text" autocomplete="username" style="text-align: left; text-transform: none; cursor: text; box-shadow: none;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);">
+        Password
+        <input id="logs-upload-password" class="btn" type="password" autocomplete="current-password" style="text-align: left; text-transform: none; cursor: text; box-shadow: none;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);">
+        API Key
+        <input id="logs-upload-api-key" class="btn" type="password" placeholder="Base64 or encoded API key" style="text-align: left; text-transform: none; cursor: text; box-shadow: none;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);">
+        Index Name (optional)
+        <input id="logs-upload-index" class="btn" type="text" placeholder="diagnostic index name" style="text-align: left; text-transform: none; cursor: text; box-shadow: none;">
+      </label>
+      <p id="logs-upload-index-preview" style="margin: 0; font-size: 0.8rem; color: var(--text-secondary); font-family: var(--font-mono);"></p>
+      <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-primary); cursor: pointer;">
+        <input id="logs-upload-create-dataview" type="checkbox" checked>
+        Create data view
+      </label>
+    </form>
+    <div id="logs-upload-status" class="upload-status upload-status-info" style="font-size: 0.85rem; border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem; background-color: #f8fafc; color: var(--text-secondary);">
+      Ready to upload.
+    </div>
+  </div>
+  <div style="padding: 1rem 1.25rem; border-top: 1px solid var(--border); background-color: #f8fafc; display: flex; justify-content: flex-end;">
+    <button id="logs-upload-submit" class="btn btn-primary">Upload</button>
+  </div>
 </div>
 
 <!-- Log Details Side Sheet -->
@@ -144,6 +201,29 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
   transform: translateX(0) !important;
 }
 
+.upload-panel.open {
+  display: flex !important;
+  transform: translateX(0) !important;
+}
+
+.upload-status.upload-status-info {
+  border-color: #bfdbfe;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+}
+
+.upload-status.upload-status-error {
+  border-color: #fecaca;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
+.upload-status.upload-status-success {
+  border-color: #bbf7d0;
+  background-color: #f0fdf4;
+  color: #166534;
+}
+
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
@@ -159,6 +239,20 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
   var pre = document.getElementById('det-pre');
   var activeRow = null;
   var lastRawJson = "";
+  var uploadPanel = document.getElementById('logs-upload-panel');
+  var uploadOpenBtn = document.getElementById('logs-upload-open');
+  var uploadCloseBtn = document.getElementById('logs-upload-close');
+  var uploadSubmitBtn = document.getElementById('logs-upload-submit');
+  var uploadStatus = document.getElementById('logs-upload-status');
+  var uploadForm = document.getElementById('logs-upload-form');
+  var hostInput = document.getElementById('logs-upload-host');
+  var usernameInput = document.getElementById('logs-upload-username');
+  var passwordInput = document.getElementById('logs-upload-password');
+  var apiKeyInput = document.getElementById('logs-upload-api-key');
+  var indexInput = document.getElementById('logs-upload-index');
+  var createDataViewInput = document.getElementById('logs-upload-create-dataview');
+  var indexPreview = document.getElementById('logs-upload-index-preview');
+  var defaultIndex = uploadPanel ? (uploadPanel.dataset.defaultIndex || 'diagnostic-logs') : 'diagnostic-logs';
 
   logsDetails.forEach(function(detail) {
     detail.addEventListener('toggle', function() {
@@ -276,6 +370,215 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
     det.classList.remove('open');
   }
 
+  function openUploadPanel() {
+    if (!uploadPanel) return;
+    uploadPanel.classList.add('open');
+    renderIndexPreview();
+    if (hostInput) hostInput.focus();
+  }
+
+  function closeUploadPanel() {
+    if (!uploadPanel) return;
+    uploadPanel.classList.remove('open');
+  }
+
+  function escapeHTML(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function sanitizeIndexName(raw) {
+    var value = String(raw || '').trim().toLowerCase();
+    if (!value) return 'diagnostic-logs';
+
+    var out = '';
+    var lastDash = false;
+    for (var i = 0; i < value.length; i++) {
+      var ch = value[i];
+      var isAlpha = ch >= 'a' && ch <= 'z';
+      var isDigit = ch >= '0' && ch <= '9';
+      if (isAlpha || isDigit || ch === '-' || ch === '_' || ch === '.') {
+        out += ch;
+        lastDash = ch === '-';
+      } else if (!lastDash) {
+        out += '-';
+        lastDash = true;
+      }
+    }
+    out = out.replace(/^[-_.+]+/, '').replace(/[-_.+]+$/, '');
+    if (!out || out === '.' || out === '..') {
+      out = 'diagnostic-logs';
+    }
+    if (out.length > 255) {
+      out = out.slice(0, 255).replace(/^[-_.+]+/, '').replace(/[-_.+]+$/, '');
+      if (!out) out = 'diagnostic-logs';
+    }
+    return out;
+  }
+
+  function resolveIndexName() {
+    if (!indexInput) return defaultIndex;
+    var raw = indexInput.value.trim();
+    if (!raw) return defaultIndex;
+    return sanitizeIndexName(raw);
+  }
+
+  function renderIndexPreview() {
+    if (!indexPreview) return;
+    var raw = indexInput ? indexInput.value.trim() : '';
+    var effective = resolveIndexName();
+    if (!raw) {
+      indexPreview.textContent = 'No index name provided. Will use diagnostic index: ' + effective;
+    } else if (raw !== effective) {
+      indexPreview.textContent = 'Index name will be sanitized to: ' + effective;
+    } else {
+      indexPreview.textContent = 'Index name to use: ' + effective;
+    }
+  }
+
+  function setUploadStatus(message, kind, asHTML) {
+    if (!uploadStatus) return;
+    uploadStatus.classList.remove('upload-status-info', 'upload-status-error', 'upload-status-success');
+    if (kind === 'error') {
+      uploadStatus.classList.add('upload-status-error');
+    } else if (kind === 'success') {
+      uploadStatus.classList.add('upload-status-success');
+    } else {
+      uploadStatus.classList.add('upload-status-info');
+    }
+    if (asHTML) {
+      uploadStatus.innerHTML = message;
+    } else {
+      uploadStatus.textContent = message;
+    }
+  }
+
+  function parseResponseJSON(res) {
+    return res.text().then(function(text) {
+      if (!text) return {};
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        return { error: text };
+      }
+    });
+  }
+
+  if (uploadOpenBtn) {
+    uploadOpenBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      openUploadPanel();
+    });
+  }
+
+  if (uploadCloseBtn) {
+    uploadCloseBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      closeUploadPanel();
+    });
+  }
+
+  if (indexInput) {
+    indexInput.addEventListener('input', renderIndexPreview);
+    renderIndexPreview();
+  }
+
+  if (uploadForm) {
+    uploadForm.addEventListener('submit', function(e) {
+      e.preventDefault();
+      if (uploadSubmitBtn) {
+        uploadSubmitBtn.click();
+      }
+    });
+  }
+
+  if (uploadSubmitBtn) {
+    uploadSubmitBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+
+      var host = hostInput ? hostInput.value.trim() : '';
+      var username = usernameInput ? usernameInput.value.trim() : '';
+      var password = passwordInput ? passwordInput.value.trim() : '';
+      var apiKey = apiKeyInput ? apiKeyInput.value.trim() : '';
+      var rawIndex = indexInput ? indexInput.value.trim() : '';
+      var resolvedIndex = resolveIndexName();
+      var createDataView = !!(createDataViewInput && createDataViewInput.checked);
+
+      if (!host) {
+        setUploadStatus('Host is required.', 'error');
+        return;
+      }
+      if (!apiKey && (!username || !password)) {
+        setUploadStatus('Provide API key, or both username and password.', 'error');
+        return;
+      }
+
+      if (!rawIndex) {
+        setUploadStatus('No index name provided. Logs will be uploaded to "' + resolvedIndex + '". Upload started...', 'info');
+      } else if (rawIndex !== resolvedIndex) {
+        setUploadStatus('Index name sanitized to "' + resolvedIndex + '". Upload started...', 'info');
+      } else {
+        setUploadStatus('Upload started for index "' + resolvedIndex + '"...', 'info');
+      }
+
+      var originalLabel = uploadSubmitBtn.textContent;
+      uploadSubmitBtn.disabled = true;
+      uploadSubmitBtn.textContent = 'Uploading...';
+
+      fetch('/logs/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: host,
+          username: username,
+          password: password,
+          api_key: apiKey,
+          index_name: rawIndex,
+          create_data_view: createDataView
+        })
+      })
+        .then(function(res) {
+          return parseResponseJSON(res).then(function(payload) {
+            if (!res.ok) {
+              throw { payload: payload };
+            }
+            return payload;
+          });
+        })
+        .then(function(payload) {
+          var html = 'Uploaded <strong>' + escapeHTML(payload.uploaded_count) + '</strong> log lines to <strong>' + escapeHTML(payload.index_name) + '</strong>.';
+          if (payload.data_view_name) {
+            html += ' Data view <strong>' + escapeHTML(payload.data_view_name) + '</strong> created';
+            if (payload.data_view_url) {
+              html += ' - <a href="' + escapeHTML(payload.data_view_url) + '" target="_blank" rel="noopener noreferrer">Open data view</a>.';
+            } else {
+              html += '.';
+            }
+          }
+          setUploadStatus(html, 'success', true);
+        })
+        .catch(function(err) {
+          var payload = err && err.payload ? err.payload : {};
+          var msg = payload.error || 'Upload failed';
+          if (payload.index_name) {
+            msg += ' (index: ' + payload.index_name + ')';
+          }
+          if (payload.uploaded_count) {
+            msg += '. Uploaded before failure: ' + payload.uploaded_count;
+          }
+          setUploadStatus(msg, 'error');
+        })
+        .finally(function() {
+          uploadSubmitBtn.disabled = false;
+          uploadSubmitBtn.textContent = originalLabel;
+        });
+    });
+  }
+
   document.getElementById('det-close').addEventListener('click', function(e) {
     e.preventDefault();
     closeDetails();
@@ -284,6 +587,7 @@ var indexTmpl = template.Must(template.New("logs-index").Parse(
   // ESC key closes the detail panel
   window.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
+      closeUploadPanel();
       closeDetails();
     }
   });
@@ -601,7 +905,11 @@ func (f *Feature) handleIndex(w http.ResponseWriter, r *http.Request) {
 		entries[i] = idEntry{ID: id, Count: count, URL: "/logs/component?" + q.Encode()}
 		total += count
 	}
-	app.Render(w, r, indexTmpl, indexData{Entries: entries, Total: total})
+	app.Render(w, r, indexTmpl, indexData{
+		Entries:      entries,
+		Total:        total,
+		DefaultIndex: f.defaultIndex,
+	})
 }
 
 func (f *Feature) handleComponent(w http.ResponseWriter, r *http.Request) {
