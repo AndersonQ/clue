@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,7 +62,12 @@ type dataViewResult struct {
 }
 
 type uploadResult struct {
-	UploadedCount int
+	AttemptedCount int
+	UploadedCount  int
+	BatchCount     int
+	FailedBatches  int
+	FixedCount     int
+	UnchangedCount int
 }
 
 func (f *Feature) handleUpload(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +112,9 @@ func (f *Feature) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if indexName == "" {
 		indexName = defaultIndexName
 	}
+	createDataView := shouldCreateDataView(req.CreateDataView)
+
+	log.Printf("logs upload starting: index=%q create_data_view=%t", indexName, createDataView)
 
 	uploader := &elasticUploader{
 		baseURL:    baseURL,
@@ -123,6 +132,22 @@ func (f *Feature) handleUpload(w http.ResponseWriter, r *http.Request) {
 		respondUploadError(w, http.StatusBadGateway, "upload failed: "+err.Error(), indexName, result.UploadedCount)
 		return
 	}
+	if result.FailedBatches > 0 {
+		respondUploadError(
+			w,
+			http.StatusBadGateway,
+			fmt.Sprintf(
+				"upload completed with errors: %d/%d batches failed, %d/%d log lines uploaded",
+				result.FailedBatches,
+				result.BatchCount,
+				result.UploadedCount,
+				result.AttemptedCount,
+			),
+			indexName,
+			result.UploadedCount,
+		)
+		return
+	}
 
 	resp := uploadResponse{
 		Message:       fmt.Sprintf("Uploaded %d log lines to %q.", result.UploadedCount, indexName),
@@ -130,7 +155,7 @@ func (f *Feature) handleUpload(w http.ResponseWriter, r *http.Request) {
 		UploadedCount: result.UploadedCount,
 	}
 
-	if shouldCreateDataView(req.CreateDataView) {
+	if createDataView {
 		dataView, dvErr := uploader.createDataView(r.Context(), indexName)
 		if dvErr != nil {
 			respondUploadError(w, http.StatusBadGateway, "logs uploaded, but data view creation failed: "+dvErr.Error(), indexName, result.UploadedCount)
@@ -288,6 +313,25 @@ func (u *elasticUploader) validateReachability(ctx context.Context) error {
 
 func (u *elasticUploader) uploadLogs(ctx context.Context, diagDir, indexName string) (uploadResult, error) {
 	var result uploadResult
+	start := time.Now()
+	defer func() {
+		fixState := "not needed"
+		if result.FixedCount > 0 {
+			fixState = "needed"
+		}
+		log.Printf(
+			"logs upload concluded: index=%q batches=%d failed_batches=%d logs_uploaded=%d logs_attempted=%d fixing=%s fixed=%d unchanged=%d duration=%s",
+			indexName,
+			result.BatchCount,
+			result.FailedBatches,
+			result.UploadedCount,
+			result.AttemptedCount,
+			fixState,
+			result.FixedCount,
+			result.UnchangedCount,
+			time.Since(start).Round(time.Millisecond),
+		)
+	}()
 
 	logsDir, err := bundle.FindLogsDir(diagDir)
 	if err != nil {
@@ -304,26 +348,55 @@ func (u *elasticUploader) uploadLogs(ctx context.Context, diagDir, indexName str
 
 	var bulkBody bytes.Buffer
 	batchDocs := 0
-	flush := func() error {
+	batchNo := 0
+	flush := func() {
 		if batchDocs == 0 {
-			return nil
+			return
 		}
+		batchNo++
+		result.BatchCount++
+		log.Printf("logs upload batch %d starting: index=%q logs=%d", batchNo, indexName, batchDocs)
+
 		uploaded, uploadErr := u.bulkIndex(ctx, bulkBody.Bytes(), batchDocs)
 		if uploadErr != nil {
-			return uploadErr
+			result.FailedBatches++
+			result.UploadedCount += uploaded
+			log.Printf(
+				"logs upload batch %d failed: index=%q logs=%d uploaded_in_batch=%d err=%v",
+				batchNo,
+				indexName,
+				batchDocs,
+				uploaded,
+				uploadErr,
+			)
+			bulkBody.Reset()
+			batchDocs = 0
+			return
 		}
 		result.UploadedCount += uploaded
+		log.Printf(
+			"logs upload batch %d succeeded: index=%q logs=%d uploaded_in_batch=%d",
+			batchNo,
+			indexName,
+			batchDocs,
+			uploaded,
+		)
 		bulkBody.Reset()
 		batchDocs = 0
-		return nil
 	}
 
 	action := []byte(fmt.Sprintf(`{"index":{"_index":"%s"}}`, indexName))
 	for _, path := range files {
 		if err := scanLogFile(path, func(line []byte) error {
-			doc, parseErr := normalizeLogLine(line)
+			doc, changed, parseErr := normalizeLogLine(line)
 			if parseErr != nil {
 				return parseErr
+			}
+			result.AttemptedCount++
+			if changed {
+				result.FixedCount++
+			} else {
+				result.UnchangedCount++
 			}
 			if _, writeErr := bulkBody.Write(action); writeErr != nil {
 				return writeErr
@@ -339,7 +412,7 @@ func (u *elasticUploader) uploadLogs(ctx context.Context, diagDir, indexName str
 			}
 			batchDocs++
 			if batchDocs >= bulkBatchSize {
-				return flush()
+				flush()
 			}
 			return nil
 		}); err != nil {
@@ -347,8 +420,9 @@ func (u *elasticUploader) uploadLogs(ctx context.Context, diagDir, indexName str
 		}
 	}
 
-	if err := flush(); err != nil {
-		return result, err
+	flush()
+	if result.AttemptedCount == 0 {
+		return result, errors.New("no log lines found")
 	}
 	if result.UploadedCount == 0 {
 		return result, errors.New("no log lines were uploaded")
@@ -386,23 +460,98 @@ func scanLogFile(path string, onLine func([]byte) error) error {
 	return nil
 }
 
-func normalizeLogLine(line []byte) ([]byte, error) {
+func normalizeLogLine(line []byte) ([]byte, bool, error) {
+	fixed := topLevelDuplicateKeys(line)
+
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.UseNumber()
 
 	var doc map[string]any
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+		return nil, false, fmt.Errorf("invalid JSON: %w", err)
 	}
 	if err := ensureSingleJSONValue(dec); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	normalized, err := json.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("normalizing JSON: %w", err)
+		return nil, false, fmt.Errorf("normalizing JSON: %w", err)
 	}
-	return normalized, nil
+	return normalized, fixed, nil
+}
+
+func topLevelDuplicateKeys(line []byte) bool {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(line, &object); err != nil {
+		return false
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(line))
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	open, ok := tok.(json.Delim)
+	if !ok || open != '{' {
+		return false
+	}
+
+	keysSeen := map[string]struct{}{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return false
+		}
+		if _, exists := keysSeen[key]; exists {
+			return true
+		}
+		keysSeen[key] = struct{}{}
+		if err := skipJSONValue(dec); err != nil {
+			return false
+		}
+	}
+
+	_, err = dec.Token()
+	return err == nil && len(keysSeen) != len(object)
+}
+
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	d, isDelim := tok.(json.Delim)
+	if !isDelim {
+		return nil
+	}
+	switch d {
+	case '{':
+		for dec.More() {
+			if _, err := dec.Token(); err != nil {
+				return err
+			}
+			if err := skipJSONValue(dec); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	case '[':
+		for dec.More() {
+			if err := skipJSONValue(dec); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	default:
+		return nil
+	}
 }
 
 func ensureSingleJSONValue(dec *json.Decoder) error {

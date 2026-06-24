@@ -32,9 +32,12 @@ func TestSanitizeIndexName(t *testing.T) {
 
 func TestNormalizeLogLineDeduplicatesKeys(t *testing.T) {
 	line := []byte(`{"ecs.version":"8.17.0","message":"first","ecs.version":"8.18.0"}`)
-	got, err := normalizeLogLine(line)
+	got, changed, err := normalizeLogLine(line)
 	if err != nil {
 		t.Fatalf("normalizeLogLine returned error: %v", err)
+	}
+	if !changed {
+		t.Fatal("expected normalizeLogLine to report duplicate-key fix")
 	}
 
 	var doc map[string]any
@@ -48,6 +51,17 @@ func TestNormalizeLogLineDeduplicatesKeys(t *testing.T) {
 	}
 	if v != "8.18.0" {
 		t.Fatalf("ecs.version = %q, want %q", v, "8.18.0")
+	}
+}
+
+func TestNormalizeLogLineNoFixNeeded(t *testing.T) {
+	line := []byte(`{"ecs.version":"8.18.0","message":"ok"}`)
+	_, changed, err := normalizeLogLine(line)
+	if err != nil {
+		t.Fatalf("normalizeLogLine returned error: %v", err)
+	}
+	if changed {
+		t.Fatal("expected normalizeLogLine to report no fix needed")
 	}
 }
 
